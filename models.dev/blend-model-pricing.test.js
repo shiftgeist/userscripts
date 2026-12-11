@@ -15,7 +15,25 @@ function element(tag, text = '') {
     children,
     dataset: {},
     style: {},
-    classList: { contains: name => node.className?.split(' ').includes(name) ?? false },
+    classList: {
+      contains: name => node.className?.split(' ').includes(name) ?? false,
+      add: name => {
+        node.className = `${node.className ?? ''} ${name}`.trim()
+      },
+      remove: name => {
+        node.className = node.className?.split(' ').filter(value => value !== name).join(' ')
+      }
+    },
+    get firstChild() {
+      return typeof children[0] === 'string'
+        ? { set textContent(value) {
+          children[0] = value
+        } }
+        : children[0]
+    },
+    get firstElementChild() {
+      return children.find(child => typeof child !== 'string')
+    },
     get textContent() {
       return text + children.map(child => typeof child === 'string' ? child : child.textContent).join('')
     },
@@ -32,14 +50,33 @@ function element(tag, text = '') {
         children.push(node)
       }
     },
-    after(node) {
+    after(...nodes) {
+      for (const node of nodes) node.parent = this.parent
+      this.parent.children.splice(this.cellIndex + 1, 0, ...nodes)
+    },
+    before(node) {
       node.parent = this.parent
-      this.parent.children.splice(this.cellIndex + 1, 0, node)
+      this.parent.children.splice(this.cellIndex, 0, node)
+    },
+    remove() {
+      this.parent.children.splice(this.cellIndex, 1)
+    },
+    cloneNode() {
+      const clone = Object.assign(element(tag, text), {
+        className: this.className,
+        dataset: { ...this.dataset },
+        hidden: this.hidden,
+        title: this.title
+      })
+      clone.append(...children.map(child => typeof child === 'string' ? child : child.cloneNode()))
+      if (this.cells) clone.cells = clone.children
+      return clone
     },
     querySelector: selector => children.find(child => child.tag === selector) ?? null,
     setAttribute: (name, value) => attributes.set(name, value),
     removeAttribute: name => attributes.delete(name),
     getAttribute: name => attributes.get(name) ?? null,
+    hasAttribute: name => attributes.has(name),
     addEventListener: (type, listener) => listeners.set(type, listener),
     dispatch: type => listeners.get(type)?.({ stopImmediatePropagation() {} })
   }
@@ -60,6 +97,8 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
         : null
     return row
   })
+  const body = { children: rows }
+  for (const row of rows) row.parent = body
   const table = {
     tBodies: [{
       rows,
@@ -70,6 +109,8 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
     }],
     querySelectorAll(selector) {
       switch (selector) {
+        case '.sortable':
+          return head.children.filter(header => header.classList.contains('sortable'))
         case 'thead > tr > th':
           return [...head.children]
         case 'tbody > tr > td:nth-child(1)':
@@ -88,10 +129,12 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
     release_date: released
   }]))
   const benchmarks = models.flatMap(({ id, name, scores = [] }) =>
-    scores.map(([effort, score], index) => ({
+    scores.map(([effort, score, tps, cost, totalCost], index) => ({
       slug: index ? `${id}-${effort.toLowerCase()}` : id,
       name: effort && name ? `${name} (${effort})` : name,
-      evaluations: { artificial_analysis_intelligence_index: score }
+      evaluations: { artificial_analysis_intelligence_index: score },
+      performance: { median_output_tokens_per_second: tps },
+      intelligence_index_cost: { total_cost: totalCost, cost_per_task: { total_cost: cost } }
     }))
   )
   vm.runInNewContext(script, {
@@ -103,8 +146,12 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
     },
     console,
     document: {
+      head: element('head'),
       createElement: element,
       querySelector: selector => selector === '.table-wrap > table' ? table : grid
+    },
+    MutationObserver: class {
+      observe() {}
     },
     fetch: async url => {
       if (url !== '/api.json') return { ok: true, json: async () => ({ models: benchmarks }) }
@@ -121,11 +168,21 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
   })
   await new Promise(resolve => setImmediate(resolve))
   return {
-    sliders: grid.children[0]?.children[1].children.map(control => control.children.at(-1)),
-    weightLabels: () => grid.children[0]?.children[1].children.map(control => control.children[0].textContent),
+    sliders: pathname === '/'
+      ? undefined
+      : grid.children[0].children[1].children.map(control => control.children.at(-1)),
+    weightLabels: () => grid.children[0].children[1].children.map(control => control.children[0].textContent),
+    toggleEffort(checked) {
+      const toggle = grid.children.at(-1).children[1].children[0].children[0]
+      toggle.checked = checked
+      toggle.dispatch('change')
+    },
+    header: name => head.children.find(header => header.textContent.replace(/[↑↓]/g, '') === name),
     sortBy: name => head.children.find(header => header.textContent === name).querySelector('button').dispatch('click'),
     scores: () => rows.map(row => row.cells.at(-1)),
-    column: name => rows.map(row => row.cells[head.children.findIndex(header => header.textContent === name)])
+    column: name =>
+      rows.filter(row => !row.classList.contains('blend-effort-source'))
+        .map(row => row.cells[head.children.findIndex(header => header.textContent.replace(/[↑↓]/g, '') === name)])
   }
 }
 
@@ -159,7 +216,7 @@ test('reuses cached model metadata across page loads and refreshes it after a da
   await setup(models, '/', options)
   const { scores } = await setup(models, '/', options)
   assert.equal(requests, 1)
-  assert.equal(scores()[0].dataset.sort, '0.313')
+  assert.equal(scores()[0].dataset.sort, '0.667')
   await setup(models, '/', { ...options, time: now + 86_400_000 })
   assert.equal(requests, 2)
 })
@@ -219,15 +276,15 @@ test('matches a benchmark name with a trailing snapshot date', async () => {
   assert.equal(column('Peak Intelligence')[0].textContent, '42*')
 })
 
-test('scores 70% average and 30% peak intelligence alongside logarithmic blended cost', async () => {
+test('scores peak intelligence alongside logarithmic blended cost', async () => {
   const { scores, column } = await setup(models)
   assert.equal(column('Avg Intelligence')[1].textContent, '40.0')
-  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.313', '0.516', '0.625'])
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.667', '0.583', '0.333'])
 })
 
 test('slider changes use relative weights', async () => {
   const { sliders, scores } = await setup(models)
-  assert.deepEqual(sliders.map(slider => Number(slider.value)), [1, 0.5, 0.1])
+  assert.deepEqual(sliders.map(slider => Number(slider.value)), [0.5, 1, 0, 0.1])
 
   for (const [index, slider] of sliders.entries()) {
     slider.value = index === 1 ? '0.5' : '0'
@@ -236,18 +293,68 @@ test('slider changes use relative weights', async () => {
   assert.deepEqual(scores().map(cell => cell.dataset.sort), ['1.000', '0.500', '0.000'])
   sliders[1].value = '0'
   sliders[1].dispatch('input')
-  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.333', '0.358', '0.333'])
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.417', '0.333', '0.333'])
 })
 
 test('displays weights that sum to 100% without moving the sliders', async () => {
   const { sliders, weightLabels } = await setup(models)
-  assert.deepEqual(weightLabels(), ['Intelligence weight (62.5%)', 'Price weight (31.25%)', 'Release weight (6.25%)'])
+  assert.deepEqual(weightLabels(), [
+    'Intelligence weight (31.25%)',
+    'Price weight (62.5%)',
+    'Release weight (0%)',
+    'TPS weight (6.25%)'
+  ])
   sliders[0].value = '1'
   sliders[1].value = '1'
   sliders[2].value = '0.1'
+  sliders[3].value = '0'
   sliders[1].dispatch('input')
-  assert.deepEqual(weightLabels(), ['Intelligence weight (47.75%)', 'Price weight (47.5%)', 'Release weight (4.75%)'])
-  assert.deepEqual(sliders.map(slider => Number(slider.value)), [1, 1, 0.1])
+  assert.deepEqual(weightLabels(), [
+    'Intelligence weight (47.75%)',
+    'Price weight (47.5%)',
+    'Release weight (4.75%)',
+    'TPS weight (0%)'
+  ])
+  assert.deepEqual(sliders.map(slider => Number(slider.value)), [1, 1, 0.1, 0])
+})
+
+test('effort mode preserves the active sort in both directions and hides the average', async () => {
+  const { column, header, sortBy, toggleEffort } = await setup([
+    { ...models[0], scores: [['Low', 20, 10.1]] },
+    { ...models[1], scores: [['Low', 30, 30.2], ['Max', 50, 20.3]] }
+  ])
+  const tps = header('TPS')
+  const average = header('Avg Intelligence')
+  for (const [direction, peak, variants] of [
+    ['ascending', ['10.1', '20.3'], ['10.1', '20.3', '30.2']],
+    ['descending', ['20.3', '10.1'], ['30.2', '20.3', '10.1']]
+  ]) {
+    sortBy('TPS')
+    toggleEffort(true)
+    assert.equal(tps.getAttribute('aria-sort'), direction)
+    assert.equal(average.hidden, true)
+    assert.ok(column('Avg Intelligence').every(cell => cell.hidden))
+    assert.deepEqual(column('TPS').map(cell => cell.dataset.sort), variants)
+    assert.deepEqual(column('TPS').map(cell => cell.textContent), variants.map(value => String(Math.ceil(value))))
+    toggleEffort(false)
+    assert.equal(tps.getAttribute('aria-sort'), direction)
+    assert.equal(average.hidden, false)
+    assert.deepEqual(column('TPS').map(cell => cell.dataset.sort), peak)
+  }
+})
+
+test('price weight combines Blend, benchmark cost per task, and total benchmark cost', async () => {
+  const { sliders, scores, column, toggleEffort } = await setup([
+    { ...models[0], scores: [['Low', 20, undefined, 3, 10]] },
+    { ...models[1], scores: [['Max', 50, undefined, 1, 30]] },
+    { ...models[2], scores: [['Max', 60]] }
+  ])
+  assert.deepEqual(column('Benchmark Cost / Task').map(cell => cell.textContent), ['$3.00', '$1.00', '-'])
+  for (const [index, slider] of sliders.entries()) slider.value = index === 1 ? '1' : '0'
+  sliders[1].dispatch('input')
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.650', '0.425', '0.000'])
+  toggleEffort(true)
+  assert.deepEqual(column('Score').map(cell => cell.dataset.sort), ['0.650', '0.425', '0.000'])
 })
 
 test('marks the Pareto frontier, including exact ties but excluding dominated and unscored models', async () => {
@@ -264,13 +371,14 @@ test('marks the Pareto frontier, including exact ties but excluding dominated an
   assert.equal(scores()[6].dataset.sort, '')
 })
 
-test('uses default weights on the homepage and halves recency every 180 days', async () => {
+test('halves recency every 180 days when release is the only weighted metric', async () => {
   const { sliders, scores } = await setup([
     { ...models[1], id: 'new', released: '2026-12-10' },
     { ...models[1], id: 'half-life', released: '2026-06-13' },
     { ...models[1], id: 'two-half-lives', released: '2025-12-15' },
     { ...models[1], id: 'missing-date' }
-  ], '/')
-  assert.equal(sliders, undefined)
-  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['1.000', '0.969', '0.953', '0.938'])
+  ])
+  for (const [index, slider] of sliders.entries()) slider.value = index === 2 ? '1' : '0'
+  sliders[2].dispatch('input')
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['1.000', '0.500', '0.250', '0.000'])
 })

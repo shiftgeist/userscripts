@@ -2,7 +2,7 @@
 // @name        Blend Model Pricing
 // @namespace   shiftgeist
 // @icon        https://www.google.com/s2/favicons?sz=64&domain=models.dev
-// @version     0.0.7
+// @version     0.0.8
 //
 // @match       https://models.dev/*
 // @grant       none
@@ -112,7 +112,7 @@
   function readScoreCache() {
     try {
       const cache = JSON.parse(window.localStorage.getItem(scoreCacheKey))
-      return cache?.version === scoreCacheVersion && cache.includesNames ? cache : {}
+      return cache?.version === scoreCacheVersion && cache.includesTotalCost ? cache : {}
     } catch {
       return {}
     }
@@ -126,17 +126,19 @@
         return cache
       }
 
-      const attempt = { version: scoreCacheVersion, includesNames: true, lastAttempt }
+      const attempt = { version: scoreCacheVersion, includesTotalCost: true, lastAttempt }
       window.localStorage.setItem(scoreCacheKey, JSON.stringify({ ...cache, ...attempt }))
       const response = await fetch(scoreSource, { signal: AbortSignal.timeout(15_000) })
       if (!response.ok) throw new Error(`Score feed returned HTTP ${response.status}`)
       const { models } = await response.json()
       if (!Array.isArray(models) || !models.length) throw new Error('Invalid score feed')
-      const scores = models.map(({ slug, name, evaluations, release_date }) => {
+      const scores = models.map(({ slug, name, evaluations, release_date, performance, intelligence_index_cost }) => {
         if (typeof slug !== 'string' || !slug) throw new Error('Missing model slug in score feed')
         const score = evaluations?.artificial_analysis_intelligence_index
         const effort = /\(([^,()]+)[^()]*\)\s*$/.exec(name)?.[1]
-        return [slug, Number.isFinite(score) ? score : null, release_date ?? null, effort, name]
+        return [slug, Number.isFinite(score) ? score : null, release_date ?? null, effort, name,
+          performance?.median_output_tokens_per_second ?? null,
+          intelligence_index_cost?.cost_per_task?.total_cost ?? null, intelligence_index_cost?.total_cost ?? null]
       })
 
       const updated = { ...attempt, scores }
@@ -164,12 +166,12 @@
       const previous = index.get(name)
       index.set(name, previous === undefined || previous === key ? key : null)
     }
-    for (const [slug, score, releaseDate, effort, name] of scores) {
+    for (const [slug, score, releaseDate, effort, name, tps, benchmarkCost, totalBenchmarkCost] of scores) {
       if (!Number.isFinite(score) || (effort && !intelligenceEfforts.includes(effort))) continue
       const modelSlug = effort
         ? scoreMatchSlug(slug).replace(new RegExp(`-${effort.toLowerCase()}$`), '')
         : scoreMatchSlug(slug)
-      const entry = { slug, score, releaseDate, effort, modelSlug }
+      const entry = { slug, score, releaseDate, effort, modelSlug, tps, benchmarkCost, totalBenchmarkCost }
       const key = normalizeModelSlug(modelSlug)
       const variants = scoresByModel.get(key) ?? []
       variants.push(entry)
@@ -233,7 +235,8 @@
     const average = entry ? entries.reduce((sum, benchmark) => sum + benchmark.score, 0) / entries.length : ''
     const averageText = entry ? `${average.toFixed(1)}${marker}` : '-'
     const averageCoverage = entry ? coverage : ''
-    return { value, title, text, fallback, matchedSlug: entry?.slug, average, averageText, averageCoverage }
+    return { value, title, text, fallback, matchedSlug: entry?.slug, average, averageText, averageCoverage, entries,
+      tps: entry?.tps, benchmarkCost: entry?.benchmarkCost, totalBenchmarkCost: entry?.totalBenchmarkCost }
   }
 
   async function loadScores(showScores) {
@@ -357,6 +360,38 @@
       ]))
       scoreTh.after(averageTh)
     }
+    const perDollarTh = averageTh && createElement('th', { scope: 'col', className: 'sortable' })
+    if (perDollarTh) {
+      perDollarTh.dataset.type = 'number'
+      const indicator = createElement('span', { className: 'sort-indicator' })
+      indicator.setAttribute('aria-hidden', 'true')
+      perDollarTh.append(
+        createElement('button', {
+          type: 'button',
+          className: 'sort-button',
+          title: 'Displayed intelligence divided by blended price'
+        }, ['Intelligence per $', indicator])
+      )
+      averageTh.after(perDollarTh)
+    }
+    const benchmarkMetrics = scoreTh
+      ? [
+        { key: 'tps', label: 'TPS', title: 'Median output tokens per second' },
+        { key: 'benchmarkCost', label: 'Benchmark Cost / Task',
+          title: 'Intelligence Index benchmark cost per task in USD' }
+      ]
+      : []
+    for (const metric of benchmarkMetrics) {
+      metric.header = createElement('th', { scope: 'col', className: 'sortable' })
+      metric.header.dataset.type = 'number'
+      const indicator = createElement('span', { className: 'sort-indicator' })
+      indicator.setAttribute('aria-hidden', 'true')
+      metric.header.append(createElement('button', { type: 'button', className: 'sort-button', title: metric.title }, [
+        metric.label,
+        indicator
+      ]))
+    }
+    perDollarTh?.after(...benchmarkMetrics.map(({ header }) => header))
     const combinedScoreTh = createElement('th', { scope: 'col', className: 'sortable' })
     combinedScoreTh.dataset.type = 'number'
     const combinedScoreIndicator = createElement('span', { className: 'sort-indicator' })
@@ -364,9 +399,9 @@
     combinedScoreTh.append(createElement('button', {
       type: 'button',
       className: 'sort-button',
-      title: 'Weighted quality, logarithmic cost, and recency. ◆ marks the Pareto frontier.'
+      title: 'Weighted intelligence, price, and recency. ◆ marks the Pareto frontier.'
     }, ['Score', combinedScoreIndicator]))
-    const lastHeader = averageTh ?? releasedTh
+    const lastHeader = benchmarkMetrics.at(-1)?.header ?? releasedTh
     lastHeader.after(combinedScoreTh)
 
     function sortRows(header, direction) {
@@ -388,16 +423,28 @@
         return comparison * (direction === 'ascending' ? 1 : -1)
       })
       rows.forEach(row => tbody.append(row))
-      highlightAdjacentPrices()
+      highlightAdjacentRows()
     }
 
     const sortableHeaders = [
       blendTh,
       ...thCells.slice(thCells.indexOf(priceCellTh) + 1),
       releasedTh,
-      ...(scoreTh ? [scoreTh, averageTh] : []),
+      ...(scoreTh ? [scoreTh, averageTh, perDollarTh] : []),
+      ...benchmarkMetrics.map(({ header }) => header),
       combinedScoreTh
     ]
+    function setSortDirection(header, direction) {
+      $$('.sortable', table).forEach(sortable => {
+        sortable.removeAttribute('aria-sort')
+        const indicator = $('.sort-indicator', sortable)
+        if (indicator) indicator.textContent = ''
+      })
+      header.setAttribute('aria-sort', direction)
+      const indicator = $('.sort-indicator', header)
+      if (indicator) indicator.textContent = direction === 'ascending' ? '↑' : '↓'
+    }
+
     sortableHeaders.forEach(header => {
       const sortButton = $('button', header)
       if (!header.classList.contains('sortable') || !sortButton) return
@@ -407,14 +454,7 @@
           ? 'descending'
           : 'ascending'
         sortRows(header, direction)
-        $$('.sortable', table).forEach(sortable => {
-          sortable.removeAttribute('aria-sort')
-          const sortIndicator = $('.sort-indicator', sortable)
-          if (sortIndicator) sortIndicator.textContent = ''
-        })
-        header.setAttribute('aria-sort', direction)
-        const sortIndicator = $('.sort-indicator', header)
-        if (sortIndicator) sortIndicator.textContent = direction === 'ascending' ? '↑' : '↓'
+        setSortDirection(header, direction)
       }, true)
     })
 
@@ -423,6 +463,8 @@
 
     const displayedPrices = new Map()
     const tieHues = new Map()
+    const displayedModelNames = new Map()
+    const modelNameHues = new Map()
     priceCells.forEach(cell => {
       const parsed = parsePrices(cell.textContent)
       log('parsed', parsed)
@@ -436,7 +478,7 @@
       const blendTd = createElement('td', { className: 'numeric' })
       if (price !== '-') {
         const dollarSign = createElement('span', { textContent: '$' })
-        displayedPrices.set(blendTd, { price, dollarSign })
+        displayedPrices.set(blendTd, { key: price, element: dollarSign })
         blendTd.append(dollarSign, price.slice(1))
       } else {
         blendTd.textContent = price
@@ -448,23 +490,31 @@
       cell.after(blendTd)
     })
 
-    function highlightAdjacentPrices() {
-      const prices = [...table.tBodies[0].rows].filter(row => !row.hidden)
-        .map(row => displayedPrices.get(row.cells[blendTh.cellIndex]))
-      prices.forEach((entry, index) => {
+    function highlightAdjacentRows() {
+      const rows = [...table.tBodies[0].rows].filter(row =>
+        !row.hidden && !row.classList.contains('blend-effort-source')
+      )
+      highlightAdjacentMatches(rows.map(row => displayedPrices.get(row.cells[blendTh.cellIndex])), tieHues)
+      if (displayedModelNames.size) {
+        highlightAdjacentMatches(rows.map(row => displayedModelNames.get(row)), modelNameHues)
+      }
+    }
+
+    function highlightAdjacentMatches(entries, hues) {
+      entries.forEach((entry, index) => {
         if (!entry) return
-        const { price, dollarSign } = entry
-        if (prices[index - 1]?.price !== price && prices[index + 1]?.price !== price) {
-          dollarSign.style.color = ''
+        const { key, element } = entry
+        if (entries[index - 1]?.key !== key && entries[index + 1]?.key !== key) {
+          element.style.color = ''
           return
         }
-        const hue = tieHues.get(price) ?? (tieHues.size * 137.508) % 360
-        tieHues.set(price, hue)
-        dollarSign.style.color = `oklch(55% 0.18 ${hue})`
+        const hue = hues.get(key) ?? (hues.size * 137.508) % 360
+        hues.set(key, hue)
+        element.style.color = `oklch(55% 0.18 ${hue})`
       })
     }
 
-    highlightAdjacentPrices()
+    highlightAdjacentRows()
     const releaseCells = $$('tbody > tr', table)
       .filter(row => !row.classList.contains('empty-row'))
       .map(row => {
@@ -473,31 +523,47 @@
         row.append(cell)
         const scoreCell = scoreTh ? createElement('td', { textContent: '-', className: 'numeric' }) : null
         const averageCell = averageTh ? createElement('td', { textContent: '-', className: 'numeric' }) : null
+        const perDollarCell = perDollarTh ? createElement('td', { textContent: '-', className: 'numeric' }) : null
         if (scoreCell) {
           scoreCell.dataset.sort = ''
           averageCell.dataset.sort = ''
-          row.append(scoreCell, averageCell)
+          perDollarCell.dataset.sort = ''
+          row.append(scoreCell, averageCell, perDollarCell)
+          for (const metric of benchmarkMetrics) {
+            row.append(createElement('td', { textContent: '-', className: 'numeric' }))
+          }
         }
         const combinedScoreCell = createElement('td', { textContent: '-', className: 'numeric' })
         combinedScoreCell.dataset.sort = ''
         row.append(combinedScoreCell)
-        return { row, cell, scoreCell, averageCell, combinedScoreCell, intelligenceScore: null }
+        return { row, cell, scoreCell, averageCell, perDollarCell, combinedScoreCell, intelligenceScore: null }
       })
-    $$('.empty-row > td[colspan]', table).forEach(cell => cell.colSpan += scoreTh ? 5 : 3)
+    $$('.empty-row > td[colspan]', table).forEach(cell =>
+      cell.colSpan += sortableHeaders.filter(header => !thCells.includes(header)).length
+    )
 
-    const defaultWeights = [1, 0.5, 0.1]
-    const controls = detailSlug || window.location.pathname === '/'
-      ? null
-      : $('dl.fact-grid') ?? createElement('dl', { className: 'fact-grid blend-score-controls' })
+    const defaultWeights = [0.5, 1, 0, 0.1]
+    const controls = scoreTh
+      && ($('dl.fact-grid') ?? createElement('dl', { className: 'fact-grid blend-score-controls' }))
     const sliders = []
-    if (controls) {
+    const effortToggle = createElement('input', { type: 'checkbox' })
+    let effortRows = []
+
+    function updateScoreRanking() {
+      setSortDirection(combinedScoreTh, 'descending')
+      showCombinedScores()
+    }
+
+    if (controls && window.location.pathname !== '/') {
       const weights = createElement('dd')
       const weightControls = [
         ['blend-intelligence-weight', 'Intelligence weight'],
-        ['blend-price-penalty', 'Price weight'],
-        ['blend-release-weight', 'Release weight']
+        ['blend-price-penalty', 'Price weight',
+          '15% Blend, 35% Benchmark Cost per Task, 50% Total Benchmark Cost'],
+        ['blend-release-weight', 'Release weight'],
+        ['blend-tps-weight', 'TPS weight']
       ]
-      weightControls.forEach(([id, label], index) => {
+      weightControls.forEach(([id, label, title], index) => {
         const slider = createElement('input', {
           id,
           type: 'range',
@@ -506,8 +572,8 @@
           step: '0.1',
           value: String(defaultWeights[index])
         })
-        slider.addEventListener('input', showCombinedScores)
-        const labelElement = createElement('label', { htmlFor: id, className: 'mono' })
+        slider.addEventListener('input', updateScoreRanking)
+        const labelElement = createElement('label', { htmlFor: id, className: 'mono', title: title ?? '' })
         sliders.push({ slider, label, labelElement })
         weights.append(createElement('div', {}, [
           labelElement,
@@ -516,7 +582,104 @@
         ]))
       })
       controls.append(createElement('div', {}, [createElement('dt', { textContent: 'Score weights' }), weights]))
+    }
+    if (controls) {
+      controls.append(createElement('div', {}, [
+        createElement('dt', { textContent: 'Model rows' }),
+        createElement('dd', {}, [createElement('label', {}, [effortToggle, ' By effort'])])
+      ]))
       if (!controls.isConnected) table.parentElement.before(controls)
+      effortToggle.addEventListener('change', () => {
+        renderEffortRows()
+        showCombinedScores()
+        const sortedHeader = [...thCells, ...sortableHeaders].find(header => header.hasAttribute('aria-sort'))
+        if (sortedHeader && sortedHeader !== combinedScoreTh) {
+          sortRows(sortedHeader, sortedHeader.getAttribute('aria-sort'))
+        }
+      })
+      document.head.append(
+        createElement('style', { textContent: '.blend-effort-source { display: none !important; }' })
+      )
+      const visibilityObserver = new MutationObserver(() => {
+        for (const { row, sourceRow } of effortRows) row.hidden = sourceRow.hidden
+        highlightAdjacentRows()
+      })
+      for (const { row } of releaseCells) visibilityObserver.observe(row, { attributeFilter: ['hidden'] })
+    }
+
+    function showIntelligence({ row, scoreCell, perDollarCell, intelligenceScore }) {
+      scoreCell.textContent = intelligenceScore.text
+      scoreCell.title = intelligenceScore.title
+      scoreCell.dataset.sort = intelligenceScore.value
+      const price = Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN)
+      const perDollar = Number(intelligenceScore.value || NaN) / price
+      const valid = Number.isFinite(perDollar) && price > 0
+      perDollarCell.textContent = valid ? `${perDollar.toFixed(1)}${intelligenceScore.fallback ? '*' : ''}` : '-'
+      perDollarCell.dataset.sort = valid ? String(perDollar) : ''
+      for (const { key, header } of benchmarkMetrics) {
+        const cell = row.cells[header.cellIndex]
+        const value = intelligenceScore[key]
+        cell.dataset.sort = Number.isFinite(value) ? String(value) : ''
+        cell.textContent = !Number.isFinite(value)
+          ? '-'
+          : key === 'tps'
+          ? String(Math.ceil(value))
+          : currency.format(value)
+      }
+    }
+
+    function renderEffortRows() {
+      if (!scoreTh) return
+      for (const { row } of effortRows) {
+        displayedPrices.delete(row.cells[blendTh.cellIndex])
+        row.remove()
+      }
+      effortRows = []
+      displayedModelNames.clear()
+      const byEffort = effortToggle.checked
+      averageTh.hidden = byEffort
+      const scoreButton = $('button', scoreTh)
+      scoreButton.firstChild.textContent = byEffort ? 'Intelligence' : 'Peak Intelligence'
+      scoreButton.title = byEffort
+        ? 'Measured Artificial Analysis Intelligence Index for this effort'
+        : intelligenceTitle
+      for (const { row: sourceRow, intelligenceScore, slug } of releaseCells) {
+        sourceRow.cells[averageTh.cellIndex].hidden = byEffort
+        sourceRow.classList.remove('blend-effort-source')
+        if (!byEffort) continue
+        for (const entry of intelligenceScore?.entries ?? []) {
+          const row = sourceRow.cloneNode(true)
+          const effort = entry.effort ?? 'Effort not specified'
+          const modelName = $('a[href^="/models/"]', row) ?? row.cells[0].firstElementChild ?? row.cells[0]
+          const baseName = modelName.textContent.trim()
+          const nameText = createElement('span', { textContent: baseName })
+          modelName.textContent = ''
+          modelName.append(nameText, ` (${effort})`)
+          displayedModelNames.set(row, { key: baseName, element: nameText })
+          const copyButton = $('[data-copy-value]', row)
+          copyButton?.addEventListener('click', event => {
+            event.stopPropagation()
+            $('[data-copy-value]', sourceRow)?.click()
+          })
+          const blendCell = row.cells[blendTh.cellIndex]
+          const price = displayedPrices.get(sourceRow.cells[blendTh.cellIndex])?.key
+          if (price) displayedPrices.set(blendCell, { key: price, element: blendCell.firstElementChild })
+          const effortRow = {
+            row,
+            sourceRow,
+            cell: row.cells[releasedTh.cellIndex],
+            scoreCell: row.cells[scoreTh.cellIndex],
+            perDollarCell: row.cells[perDollarTh.cellIndex],
+            combinedScoreCell: row.cells[combinedScoreTh.cellIndex],
+            intelligenceScore: getIntelligenceScore(() => [entry], slug)
+          }
+          showIntelligence(effortRow)
+          sourceRow.before(row)
+          effortRows.push(effortRow)
+        }
+        sourceRow.classList.add('blend-effort-source')
+      }
+      highlightAdjacentRows()
     }
 
     function showCombinedScores() {
@@ -524,13 +687,12 @@
       const totalWeight = weights.reduce((sum, weight) => sum + weight, 0)
       const normalizedWeights = totalWeight > 0
         ? weights.map(weight => weight / totalWeight)
-        : [1 / 3, 1 / 3, 1 / 3]
-      const [qualityWeight, costWeight, recencyWeight] = normalizedWeights
+        : [1 / 3, 1 / 3, 1 / 3, 0]
       if (sliders.length) {
         const quarterWeights = normalizedWeights.map(weight => weight * 400)
         const quarters = quarterWeights.map(Math.floor)
         const remaining = 400 - quarters.reduce((sum, weight) => sum + weight, 0)
-        const remainderOrder = [0, 1, 2].sort((a, b) =>
+        const remainderOrder = quarters.map((_, index) => index).sort((a, b) =>
           (quarterWeights[b] - quarters[b]) - (quarterWeights[a] - quarters[a])
         )
         for (const index of remainderOrder.slice(0, remaining)) quarters[index]++
@@ -540,17 +702,16 @@
       }
       const now = Date.now()
       const day = 86_400_000
-      const inputs = releaseCells.flatMap(({ row, cell, intelligenceScore, combinedScoreCell }) => {
+      const activeRows = effortToggle.checked ? effortRows : releaseCells
+      const inputs = activeRows.flatMap(({ row, cell, intelligenceScore, combinedScoreCell }) => {
         const price = Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN)
-        const average = intelligenceScore?.average
-        const peak = Number(intelligenceScore?.value || NaN)
-        if (!Number.isFinite(price) || price < 0 || !Number.isFinite(average) || !Number.isFinite(peak)) {
+        const quality = Number(intelligenceScore?.value || NaN)
+        if (!Number.isFinite(price) || price < 0 || !Number.isFinite(quality)) {
           combinedScoreCell.textContent = '-'
           combinedScoreCell.title = ''
           combinedScoreCell.dataset.sort = ''
           return []
         }
-        const quality = 0.7 * average + 0.3 * peak
         return [{ price, quality, releasedAt: Date.parse(cell.dataset.sort), intelligenceScore, combinedScoreCell }]
       })
 
@@ -562,6 +723,13 @@
         const minimumCost = Math.log(inputs[0].price + 0.01)
         const maximumCost = Math.log(inputs.at(-1).price + 0.01)
         const scale = (value, min, max) => min === max ? 1 : (value - min) / (max - min)
+        const scoreMetrics = scoreTh
+          ? [...benchmarkMetrics, { key: 'totalBenchmarkCost', label: 'Total Benchmark Cost' }]
+          : benchmarkMetrics
+        const metricRanges = scoreMetrics.map(({ key }) => {
+          const values = inputs.map(({ intelligenceScore }) => intelligenceScore[key]).filter(Number.isFinite)
+          return [Math.min(...values), Math.max(...values)]
+        })
         let bestQuality = -Infinity
         let frontierPrice
         for (const { price, quality, releasedAt, intelligenceScore, combinedScoreCell } of inputs) {
@@ -574,15 +742,45 @@
           const costScore = scale(-Math.log(price + 0.01), -maximumCost, -minimumCost)
           const ageDays = Math.max(0, now - releasedAt) / day
           const recencyScore = Number.isFinite(ageDays) ? 2 ** (-ageDays / 180) : 0
-          const score = Math.min(1,
-            qualityWeight * qualityScore + costWeight * costScore + recencyWeight * recencyScore)
+          const metricScores = scoreMetrics.map(({ key }, index) => {
+            const value = intelligenceScore[key]
+            if (!Number.isFinite(value)) return NaN
+            const [min, max] = metricRanges[index]
+            return key === 'tps' ? scale(value, min, max) : scale(-value, -max, -min)
+          })
+          const [tpsScore, taskCostScore, totalCostScore] = metricScores
+          const taskWeight = Number.isFinite(taskCostScore) ? 0.35 : 0
+          const totalCostWeight = Number.isFinite(totalCostScore) ? 0.5 : 0
+          const priceScore = (0.15 * costScore + taskWeight * (taskCostScore || 0)
+            + totalCostWeight * (totalCostScore || 0)) / (0.15 + taskWeight + totalCostWeight)
+          const components = [qualityScore, priceScore, recencyScore, tpsScore]
+          let weightedScore = 0
+          let availableWeight = 0
+          components.forEach((value, index) => {
+            if (!Number.isFinite(value)) return
+            weightedScore += value * normalizedWeights[index]
+            availableWeight += normalizedWeights[index]
+          })
+          if (availableWeight === 0) {
+            combinedScoreCell.textContent = '-'
+            combinedScoreCell.title = 'No data for the selected score weights'
+            combinedScoreCell.dataset.sort = ''
+            continue
+          }
+          const score = Math.min(1, weightedScore / availableWeight)
           const marker = intelligenceScore.fallback ? '*' : ''
           combinedScoreCell.textContent = `${scoreFormatter.format(score)}${marker}${frontier ? ' ◆' : ''}`
           combinedScoreCell.title = [
-            `Intelligence ${scoreFormatter.format(qualityScore)} · Price ${
+            `Intelligence ${scoreFormatter.format(qualityScore)} · Price ${scoreFormatter.format(priceScore)} (Blend ${
               scoreFormatter.format(costScore)
-            } · Release ${scoreFormatter.format(recencyScore)}`,
-            `Avg Intelligence: ${intelligenceScore.averageText} · ${intelligenceScore.averageCoverage}`,
+            }) · Release ${scoreFormatter.format(recencyScore)}`,
+            ...scoreMetrics.map(({ label }, index) => {
+              const value = metricScores[index]
+              return `${label} ${Number.isFinite(value) ? scoreFormatter.format(value) : 'unavailable'}`
+            }),
+            `${
+              effortToggle.checked ? 'Intelligence' : 'Peak Intelligence'
+            }: ${quality}${marker} · ${intelligenceScore.title}`,
             intelligenceScore.fallback && `Fallback score from ${intelligenceScore.matchedSlug}`,
             frontier && 'Pareto frontier: no model is at least as intelligent and as cheap, with one metric better'
           ].filter(Boolean).join(' · ')
@@ -633,17 +831,17 @@
         const slug = canonicalId?.split('/').at(-1) ?? detailSlug
         const intelligenceScore = getIntelligenceScore(findScore, slug, name)
         releaseRow.intelligenceScore = intelligenceScore
+        releaseRow.slug = slug
         const { scoreCell, averageCell } = releaseRow
         if (scoreCell) {
-          scoreCell.textContent = intelligenceScore.text
-          scoreCell.title = intelligenceScore.title
-          scoreCell.dataset.sort = intelligenceScore.value
+          showIntelligence(releaseRow)
           averageCell.textContent = intelligenceScore.averageText
           averageCell.title = intelligenceScore.averageCoverage
           averageCell.dataset.sort = intelligenceScore.average
         }
       }
-      for (const header of [scoreTh, averageTh]) {
+      if (effortToggle.checked) renderEffortRows()
+      for (const header of [scoreTh, averageTh, perDollarTh, ...benchmarkMetrics.map(({ header }) => header)]) {
         const direction = header?.getAttribute('aria-sort')
         if (direction) sortRows(header, direction)
       }
