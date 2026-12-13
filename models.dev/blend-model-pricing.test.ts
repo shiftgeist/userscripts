@@ -3,30 +3,52 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 
+type Score = [effort: string | undefined, score: number | null, tps?: number, cost?: number]
+
+type Model = {
+  id: string
+  name?: string
+  price: number | null
+  released?: string
+  scores?: Score[]
+}
+
+type MetadataCache = {
+  match: () => Promise<Response | undefined>
+  put: (key: string, response: Response) => Promise<void>
+}
+
+type SetupOptions = {
+  cache?: MetadataCache
+  time?: number
+  onMetadataFetch?: () => void
+  feed?: unknown
+}
+
 const script = readFileSync(new URL('./blend-model-pricing.user.js', import.meta.url), 'utf8')
 const now = Date.parse('2026-12-10')
 
-function element(tag, text = '') {
-  const children = []
-  const listeners = new Map()
-  const attributes = new Map()
-  const node = {
+function element(tag: string, text = ''): any {
+  const children: any[] = []
+  const listeners = new Map<string, (event: { stopImmediatePropagation(): void }) => void>()
+  const attributes = new Map<string, string>()
+  const node: any = {
     tag,
     children,
     dataset: {},
     style: {},
     classList: {
-      contains: name => node.className?.split(' ').includes(name) ?? false,
-      add: name => {
+      contains: (name: string) => node.className?.split(' ').includes(name) ?? false,
+      add: (name: string) => {
         node.className = `${node.className ?? ''} ${name}`.trim()
       },
-      remove: name => {
-        node.className = node.className?.split(' ').filter(value => value !== name).join(' ')
+      remove: (name: string) => {
+        node.className = node.className?.split(' ').filter((value: string) => value !== name).join(' ')
       }
     },
     get firstChild() {
       return typeof children[0] === 'string'
-        ? { set textContent(value) {
+        ? { set textContent(value: string) {
           children[0] = value
         } }
         : children[0]
@@ -34,34 +56,34 @@ function element(tag, text = '') {
     get firstElementChild() {
       return children.find(child => typeof child !== 'string')
     },
-    get textContent() {
+    get textContent(): string {
       return text + children.map(child => typeof child === 'string' ? child : child.textContent).join('')
     },
-    set textContent(value) {
+    set textContent(value: string) {
       text = value
       children.length = 0
     },
     get cellIndex() {
       return this.parent.children.indexOf(this)
     },
-    append(...nodes) {
+    append(...nodes: any[]) {
       for (const node of nodes) {
         if (typeof node !== 'string') node.parent = this
         children.push(node)
       }
     },
-    after(...nodes) {
+    after(...nodes: any[]) {
       for (const node of nodes) node.parent = this.parent
       this.parent.children.splice(this.cellIndex + 1, 0, ...nodes)
     },
-    before(node) {
+    before(node: any) {
       node.parent = this.parent
       this.parent.children.splice(this.cellIndex, 0, node)
     },
     remove() {
       this.parent.children.splice(this.cellIndex, 1)
     },
-    cloneNode() {
+    cloneNode(): any {
       const clone = Object.assign(element(tag, text), {
         className: this.className,
         dataset: { ...this.dataset },
@@ -72,26 +94,31 @@ function element(tag, text = '') {
       if (this.cells) clone.cells = clone.children
       return clone
     },
-    querySelector: selector => children.find(child => child.tag === selector) ?? null,
-    setAttribute: (name, value) => attributes.set(name, value),
-    removeAttribute: name => attributes.delete(name),
-    getAttribute: name => attributes.get(name) ?? null,
-    hasAttribute: name => attributes.has(name),
-    addEventListener: (type, listener) => listeners.set(type, listener),
-    dispatch: type => listeners.get(type)?.({ stopImmediatePropagation() {} })
+    querySelector: (selector: string) => children.find(child => child.tag === selector) ?? null,
+    setAttribute: (name: string, value: string) => attributes.set(name, value),
+    removeAttribute: (name: string) => attributes.delete(name),
+    getAttribute: (name: string) => attributes.get(name) ?? null,
+    hasAttribute: (name: string) => attributes.has(name),
+    addEventListener: (type: string, listener: (event: { stopImmediatePropagation(): void }) => void) =>
+      listeners.set(type, listener),
+    dispatch: (type: string) => listeners.get(type)?.({ stopImmediatePropagation() {} })
   }
   return node
 }
 
-async function setup(models, pathname = '/providers/example/', { cache, time = now, onMetadataFetch } = {}) {
+async function setup(
+  models: Model[],
+  pathname = '/providers/example/',
+  { cache, time = now, onMetadataFetch, feed }: SetupOptions = {}
+) {
   const head = element('tr')
   head.append(element('th', 'Price'))
-  const grid = Object.assign(element('dl'), { isConnected: true })
-  const rows = models.map(({ id, price }) => {
+  const grid: any = Object.assign(element('dl'), { isConnected: true })
+  const rows: any[] = models.map(({ id, price }) => {
     const row = element('tr')
     row.cells = row.children
     row.append(element('td', price === null ? '-' : `$${price} / $${price}`))
-    row.querySelector = selector =>
+    row.querySelector = (selector: string) =>
       selector === '[data-copy-value]'
         ? { dataset: { copyValue: `example/${id}` } }
         : null
@@ -102,15 +129,15 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
   const table = {
     tBodies: [{
       rows,
-      append(row) {
+      append(row: any) {
         rows.splice(rows.indexOf(row), 1)
         rows.push(row)
       }
     }],
-    querySelectorAll(selector) {
+    querySelectorAll(selector: string) {
       switch (selector) {
         case '.sortable':
-          return head.children.filter(header => header.classList.contains('sortable'))
+          return head.children.filter((header: any) => header.classList.contains('sortable'))
         case 'thead > tr > th':
           return [...head.children]
         case 'tbody > tr > td:nth-child(1)':
@@ -129,16 +156,17 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
     release_date: released
   }]))
   const benchmarks = models.flatMap(({ id, name, scores = [] }) =>
-    scores.map(([effort, score, tps, cost, totalCost], index) => ({
-      slug: index ? `${id}-${effort.toLowerCase()}` : id,
+    scores.map(([effort, score, tps, cost], index) => ({
+      slug: index ? `${id}-${effort?.toLowerCase()}` : id,
       name: effort && name ? `${name} (${effort})` : name,
       evaluations: { artificial_analysis_intelligence_index: score },
       performance: { median_output_tokens_per_second: tps },
-      intelligence_index_cost: { total_cost: totalCost, cost_per_task: { total_cost: cost } }
+      intelligence_index_cost: { cost_per_task: { total_cost: cost } }
     }))
   )
   vm.runInNewContext(script, {
     AbortSignal,
+    URL,
     Date: class extends Date {
       static now() {
         return time
@@ -148,21 +176,24 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
     document: {
       head: element('head'),
       createElement: element,
-      querySelector: selector => selector === '.table-wrap > table' ? table : grid
+      querySelector: (selector: string) => selector === '.table-wrap > table' ? table : grid
     },
     MutationObserver: class {
       observe() {}
     },
-    fetch: async url => {
+    fetch: async (url: string) => {
+      if (feed) {
+        if (url.endsWith('/llms.json')) return { ok: true, json: async () => feed }
+      }
       if (url !== '/api.json') return { ok: true, json: async () => ({ models: benchmarks }) }
       onMetadataFetch?.()
       return Response.json({ example: { models: metadata } })
     },
-    navigator: { locks: { request: (_, callback) => callback() } },
+    navigator: { locks: { request: (_: string, callback: () => void) => callback() } },
     Response,
     window: {
       caches: cache && { open: async () => cache },
-      location: { pathname },
+      location: { pathname, href: `https://models.dev${pathname}` },
       localStorage: { getItem: () => null, setItem() {} }
     }
   })
@@ -170,23 +201,32 @@ async function setup(models, pathname = '/providers/example/', { cache, time = n
   return {
     sliders: pathname === '/'
       ? undefined
-      : grid.children[0].children[1].children.map(control => control.children.at(-1)),
-    weightLabels: () => grid.children[0].children[1].children.map(control => control.children[0].textContent),
-    toggleEffort(checked) {
-      const toggle = grid.children.at(-1).children[1].children[0].children[0]
+      : grid.children[0].children[1].children.map((control: any) => control.children.at(-1)),
+    weightLabels: () => grid.children[0].children[1].children.map((control: any) => control.children[0].textContent),
+    toggleEffort(checked: boolean) {
+      const findCheckbox = (node: any): any =>
+        node.type === 'checkbox'
+          ? node
+          : node.children.map((child: any) => typeof child === 'string' ? undefined : findCheckbox(child)).find(Boolean)
+      const toggle = findCheckbox(grid)
       toggle.checked = checked
       toggle.dispatch('change')
     },
-    header: name => head.children.find(header => header.textContent.replace(/[↑↓]/g, '') === name),
-    sortBy: name => head.children.find(header => header.textContent === name).querySelector('button').dispatch('click'),
-    scores: () => rows.map(row => row.cells.at(-1)),
-    column: name =>
+    header: (name: string) => head.children.find((header: any) => header.textContent.replace(/[↑↓]/g, '') === name),
+    sortBy: (name: string) =>
+      head.children.find((header: any) => header.textContent === name).querySelector('button').dispatch('click'),
+    scores: (): any[] => rows.map(row => row.cells.at(-1)),
+    column: (name: string): any[] =>
       rows.filter(row => !row.classList.contains('blend-effort-source'))
-        .map(row => row.cells[head.children.findIndex(header => header.textContent.replace(/[↑↓]/g, '') === name)])
+        .map(row =>
+          row.cells[head.children.findIndex((header: any) => header.textContent.replace(/[↑↓]/g, '') === name)]
+        )
   }
 }
 
-const models = [
+const feed: unknown = JSON.parse(readFileSync(new URL('./fixtures/llm.json', import.meta.url), 'utf8'))
+
+const models: Model[] = [
   { id: 'free', name: 'Free', price: 0, scores: [['Low', 20]] },
   { id: 'middle', name: 'Middle', price: 0.99, scores: [['Low', 30], ['Max', 50]] },
   { id: 'premium', name: 'Premium', price: 99.99, scores: [['Max', 60]] }
@@ -206,11 +246,13 @@ test('colors equal blend prices only in consecutive rows after sorting', async (
 })
 
 test('reuses cached model metadata across page loads and refreshes it after a day', async () => {
-  let stored
+  let stored: Response | undefined
   let requests = 0
-  const cache = {
+  const cache: MetadataCache = {
     match: async () => stored?.clone(),
-    put: async (_, response) => stored = response
+    put: async (_, response) => {
+      stored = response
+    }
   }
   const options = { cache, onMetadataFetch: () => requests++ }
   await setup(models, '/', options)
@@ -284,7 +326,7 @@ test('scores peak intelligence alongside logarithmic blended cost', async () => 
 
 test('slider changes use relative weights', async () => {
   const { sliders, scores } = await setup(models)
-  assert.deepEqual(sliders.map(slider => Number(slider.value)), [0.5, 1, 0, 0.1])
+  assert.deepEqual(sliders.map((slider: any) => Number(slider.value)), [0.5, 1, 0, 0.1])
 
   for (const [index, slider] of sliders.entries()) {
     slider.value = index === 1 ? '0.5' : '0'
@@ -315,7 +357,7 @@ test('displays weights that sum to 100% without moving the sliders', async () =>
     'Release weight (4.75%)',
     'TPS weight (0%)'
   ])
-  assert.deepEqual(sliders.map(slider => Number(slider.value)), [1, 1, 0.1, 0])
+  assert.deepEqual(sliders.map((slider: any) => Number(slider.value)), [1, 1, 0.1, 0])
 })
 
 test('effort mode preserves the active sort in both directions and hides the average', async () => {
@@ -325,17 +367,20 @@ test('effort mode preserves the active sort in both directions and hides the ave
   ])
   const tps = header('TPS')
   const average = header('Avg Intelligence')
-  for (const [direction, peak, variants] of [
+  const directions: [string, string[], string[]][] = [
     ['ascending', ['10.1', '20.3'], ['10.1', '20.3', '30.2']],
     ['descending', ['20.3', '10.1'], ['30.2', '20.3', '10.1']]
-  ]) {
+  ]
+  for (const [direction, peak, variants] of directions) {
     sortBy('TPS')
     toggleEffort(true)
     assert.equal(tps.getAttribute('aria-sort'), direction)
     assert.equal(average.hidden, true)
     assert.ok(column('Avg Intelligence').every(cell => cell.hidden))
     assert.deepEqual(column('TPS').map(cell => cell.dataset.sort), variants)
-    assert.deepEqual(column('TPS').map(cell => cell.textContent), variants.map(value => String(Math.ceil(value))))
+    assert.deepEqual(column('TPS').map(cell => cell.textContent), variants.map(value =>
+      String(Math.ceil(Number(value)))
+    ))
     toggleEffort(false)
     assert.equal(tps.getAttribute('aria-sort'), direction)
     assert.equal(average.hidden, false)
@@ -343,18 +388,18 @@ test('effort mode preserves the active sort in both directions and hides the ave
   }
 })
 
-test('price weight combines Blend, benchmark cost per task, and total benchmark cost', async () => {
+test('price weight combines Blend and benchmark cost per task', async () => {
   const { sliders, scores, column, toggleEffort } = await setup([
-    { ...models[0], scores: [['Low', 20, undefined, 3, 10]] },
-    { ...models[1], scores: [['Max', 50, undefined, 1, 30]] },
+    { ...models[0], scores: [['Low', 20, undefined, 3]] },
+    { ...models[1], scores: [['Max', 50, undefined, 1]] },
     { ...models[2], scores: [['Max', 60]] }
   ])
   assert.deepEqual(column('Benchmark Cost / Task').map(cell => cell.textContent), ['$3.00', '$1.00', '-'])
   for (const [index, slider] of sliders.entries()) slider.value = index === 1 ? '1' : '0'
   sliders[1].dispatch('input')
-  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.650', '0.425', '0.000'])
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.850', '0.300', '0.000'])
   toggleEffort(true)
-  assert.deepEqual(column('Score').map(cell => cell.dataset.sort), ['0.650', '0.425', '0.000'])
+  assert.deepEqual(column('Score').map(cell => cell.dataset.sort), ['0.850', '0.300', '0.000'])
 })
 
 test('marks the Pareto frontier, including exact ties but excluding dominated and unscored models', async () => {
@@ -377,8 +422,42 @@ test('halves recency every 180 days when release is the only weighted metric', a
     { ...models[1], id: 'half-life', released: '2026-06-13' },
     { ...models[1], id: 'two-half-lives', released: '2025-12-15' },
     { ...models[1], id: 'missing-date' }
-  ])
+  ], '/providers/example/', { time: Date.parse('2026-12-10') })
   for (const [index, slider] of sliders.entries()) slider.value = index === 2 ? '1' : '0'
   sliders[2].dispatch('input')
   assert.deepEqual(scores().map(cell => cell.dataset.sort), ['1.000', '0.500', '0.250', '0.000'])
+})
+
+test('resolves newer GPT, Gemini, and Claude models against the real feed', async () => {
+  const cases: [ModelId: string, PeakScore: string][] = [
+    ['claude-fable-5.1', '50'],
+    ['claude-fable-5.2', '65'],
+    ['claude-haiku-5.5', '37'],
+    ['claude-opus-5.5', '59'],
+    ['claude-sonnet-5.5', '55'],
+    ['gemini-3.8-flash', '31'],
+    ['gemini-4-argon', '51'],
+    ['gemini-4-carbon', '60'],
+    ['gemini-4-hydrogen', '54'],
+    ['gemini-4-neon', '62'],
+    ['gpt-6-astra', '57'],
+    ['gpt-6-luna', '28'],
+    ['gpt-6-sol', '44'],
+    ['gpt-6.1-sol', '55'],
+    ['gpt-6.1-terra', '51'],
+    ['gpt-6.2-astra', '62'],
+    ['gpt-6.2-sol', '57'],
+    ['gpt-6.3-astra', '64']
+  ]
+  const { column } = await setup(cases.map(([id]) => ({ id, name: id, price: 1 })), '/providers/example/', { feed })
+  assert.deepEqual(column('Peak Intelligence').map(cell => cell.textContent), cases.map(([, score]) => score))
+})
+
+test('falls back to the nearest older real Claude Fable revision for a missing minor version', async () => {
+  const { column } = await setup([
+    { id: 'claude-fable-5.3', name: 'Claude Fable 5.3', price: 1 }
+  ], '/providers/example/', { feed })
+  const [fallback] = column('Peak Intelligence')
+  assert.equal(fallback.textContent, '65*')
+  assert.match(fallback.title, /Fallback score from claude-fable-5-2/)
 })
