@@ -23,11 +23,14 @@
   const debug = window.localStorage.getItem('debug') === 'true'
   const $ = (selector, parent = document) => parent.querySelector(selector)
   const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
-  const scoreFeed = 'https://raw.githubusercontent.com/garo-pro/aa-leaderboards/refs/heads/main/internal/llms.json'
-  const scoreCacheKey = 'blend-model-pricing:artificial-analysis'
+  const feedBase = 'https://raw.githubusercontent.com/lamp23333/arena-ai-leaderboards/refs/heads/main/'
+  const costFeed = 'https://raw.githubusercontent.com/garo-pro/aa-leaderboards/refs/heads/main/internal/llms.json'
+  const scoreCacheKey = 'blend-model-pricing:scores-boards'
   const scoreCacheVersion = typeof GM_info === 'undefined' ? null : GM_info.script.version
   const scoreRefreshInterval = 24 * 60 * 60 * 1000
+  const priceCapStep = 5
   const intelligenceEfforts = ['Non-reasoning', 'Reasoning', 'Low', 'Medium', 'High', 'Xhigh', 'Max']
+  const arenaKeys = ['arena']
   const intelligenceTitle = 'Highest measured Artificial Analysis Intelligence Index'
   const averageTitle = 'Mean across scored efforts; coverage shown on hover'
   const detailSlug = /^\/models\/[^/]+\/([^/]+)\/?$/.exec(window.location.pathname)?.[1]
@@ -38,9 +41,11 @@
     url.searchParams.delete('last_refreshed')
     const query = url.searchParams.toString()
     const lastRefreshed = `last_refreshed=${new Date().toISOString()}`
-    window.history.replaceState(window.history.state, '', `${url.pathname}?${query ? `${query}&` : ''}${lastRefreshed}${url.hash}`)
+    window.history.replaceState(window.history.state, '',
+      `${url.pathname}?${query ? `${query}&` : ''}${lastRefreshed}${url.hash}`)
   }
   let scoreRefresh
+  let arenaLookup = () => undefined
   let modelMetadata
 
   function loadModelMetadata() {
@@ -157,21 +162,36 @@
         if (!response.ok) throw new Error(`Score feed ${url} returned HTTP ${response.status}`)
         return response.json()
       }
-      const { models } = await fetchJson(scoreFeed)
-      if (!Array.isArray(models) || !models.length) throw new Error('Invalid score feed')
-      const previous = new Map((cache.scores ?? []).map(row => [`${row[0]}\n${row[4]}`, row]))
-      const scores = models.map(({ slug, name, evaluations, release_date, performance, intelligence_index_cost, creator }) => {
-        if (typeof slug !== 'string' || !slug) throw new Error('Missing model slug in score feed')
-        const score = evaluations?.artificial_analysis_intelligence_index
-        const effort = /\(([^,()]+)[^()]*\)\s*$/.exec(name)?.[1]
-        const row = [slug, Number.isFinite(score) ? Math.round(score) : null, release_date ?? null, effort, name,
-          performance?.median_output_tokens_per_second ?? null,
-          intelligence_index_cost?.cost_per_task?.total_cost ?? null, creator?.color ?? null]
-        const old = previous.get(`${slug}\n${name}`)
-        return row.map((value, index) => value ?? old?.[index] ?? null)
+      const latestDate = async path => (await fetchJson(`${feedBase}${path}/latest.json`)).date
+      const arenaBoards = { arena: 'webdev', textArena: 'text', agentArena: 'agent-capability' }
+      const [aaDate, arenaDate] = await Promise.all([latestDate('data-aa'), latestDate('data')])
+      const [{ models: aaModels }, { models: costModels }, ...arenaResponses] = await Promise.all([
+        fetchJson(`${feedBase}data-aa/${aaDate}.json`),
+        fetchJson(costFeed),
+        ...Object.values(arenaBoards).map(board => fetchJson(`${feedBase}data/${arenaDate}/${board}.json`))
+      ])
+      if (!Array.isArray(aaModels) || !aaModels.length) throw new Error('Invalid score feed')
+      const costs = new Map(costModels.map(({ name, intelligence_index_cost, creator }) => [name, [
+        intelligence_index_cost?.cost_per_task?.total_cost ?? null,
+        creator?.color ?? null
+      ]]))
+      const scores = aaModels.map(({ model, name_full, index, release_date, speed }) => {
+        const effort = /\(([^,()]+)[^()]*\)\s*$/.exec(name_full)?.[1] ?? null
+        const [cost, color] = costs.get(name_full) ?? []
+        return [model, Number.isFinite(index) ? Math.round(index) : null, release_date ?? null, effort, name_full,
+          speed ?? null, cost ?? null, color ?? null]
       })
+      const round = value => Number.isFinite(value) ? Math.round(value) : null
+      const arena = Object.fromEntries(
+        Object.keys(arenaBoards).map((key,
+          index) => [key,
+          arenaResponses[index].models.map((
+            { model, score, ci, model_display }
+          ) => [model, round(score), round(ci), model_display])]
+        )
+      )
 
-      const updated = { ...attempt, scores }
+      const updated = { ...attempt, scores, arena }
       window.localStorage.setItem(scoreCacheKey, JSON.stringify(updated))
       return updated
     })
@@ -216,8 +236,7 @@
       const modelSlug = effort
         ? scoreMatchSlug(slug).replace(new RegExp(`-${effort.toLowerCase()}$`), '')
         : scoreMatchSlug(slug)
-      const entry = { slug, score, releaseDate, effort, modelSlug, tps, benchmarkCost,
-        hue: colorHue(creatorColor) }
+      const entry = { slug, score, releaseDate, effort, modelSlug, tps, benchmarkCost, hue: colorHue(creatorColor) }
       const key = normalizeModelSlug(modelSlug)
       const variants = scoresByModel.get(key) ?? []
       variants.push(entry)
@@ -258,9 +277,48 @@
       for (const entry of benchmarks) {
         const parsed = parseVersionedSlug(entry.modelSlug)
         if (!parsed || parsed.key !== target?.key || compareVersions(parsed.version, target.version) >= 0) continue
-        if (!older || compareVersions(parsed.version, older.version) > 0) older = { ...parsed, modelSlug: entry.modelSlug }
+        if (!older || compareVersions(parsed.version, older.version) > 0) {
+          older = { ...parsed, modelSlug: entry.modelSlug }
+        }
       }
       return older ? scoresByModel.get(normalizeModelSlug(older.modelSlug)) : []
+    }
+  }
+
+  function arenaBaseSlug(model) {
+    return model.replace(/-\d{8}$/, '').replace(/-(?:max|xhigh|high|medium|low|minimal)$/, '')
+  }
+
+  function bestArenaByBase(arena) {
+    const best = new Map()
+    for (const [model, score, ci, name] of arena) {
+      if (!Number.isFinite(score)) continue
+      const key = normalizeModelSlug(arenaBaseSlug(model))
+      if (!best.has(key) || score > best.get(key).score) best.set(key, { score, ci, name, model })
+    }
+    return best
+  }
+
+  function lookupArena(boards = {}, scores = []) {
+    const bestByBoard = Object.values(boards).map(bestArenaByBase)
+    const keys = new Set(bestByBoard.flatMap(best => [...best.keys()]))
+    const averages = new Map([...keys].map(key => {
+      const boardScores = bestByBoard.map(best => best.get(key)?.score).filter(Number.isFinite)
+      return [key, boardScores.reduce((sum, score) => sum + score, 0) / boardScores.length]
+    }))
+    const indexScores = scores.map(([, score]) => score).filter(Number.isFinite)
+    const averageScores = [...averages.values()]
+    const [indexMin, indexMax] = [Math.min(...indexScores), Math.max(...indexScores)]
+    const [ratingMin, ratingMax] = [Math.min(...averageScores), Math.max(...averageScores)]
+    const toIndex = rating =>
+      ratingMin === ratingMax
+        ? indexMin
+        : indexMin + (rating - ratingMin) / (ratingMax - ratingMin) * (indexMax - indexMin)
+    return slug => {
+      const key = normalizeModelSlug(slug)
+      if (!averages.has(key)) return undefined
+      const score = averages.get(key)
+      return { score, index: toIndex(score) }
     }
   }
 
@@ -289,15 +347,21 @@
     const average = entry ? entries.reduce((sum, benchmark) => sum + benchmark.score, 0) / entries.length : ''
     const averageText = entry ? `${average.toFixed(1)}${marker}` : '-'
     const averageCoverage = entry ? coverage : ''
+    const arena = arenaLookup(slug)
+    const blended = entry && Number.isFinite(arena?.index) ? (average + arena.index) / 2 : entry ? average : NaN
     return { value, title, text, fallback, matchedSlug: entry?.slug, average, averageText, averageCoverage, entries,
-      tps: entry?.tps, benchmarkCost: entry?.benchmarkCost }
+      tps: entry?.tps, benchmarkCost: entry?.benchmarkCost, arena: arena?.score, blended }
   }
 
   async function loadScores(showScores) {
+    const show = ({ scores = [], arena = {} }) => {
+      arenaLookup = lookupArena(arena, scores)
+      return showScores(lookupScores(scores))
+    }
     try {
-      await showScores(lookupScores(readScoreCache().scores ?? []))
-      scoreRefresh ??= refreshScoreCache().then(cache => lookupScores(cache.scores ?? []))
-      await showScores(await scoreRefresh)
+      await show(readScoreCache())
+      scoreRefresh ??= refreshScoreCache()
+      await show(await scoreRefresh)
     } catch (error) {
       console.warn('[Blend] Could not update Intelligence Index:', error)
     }
@@ -308,6 +372,11 @@
     const released = facts.find(term => term.textContent.trim() === 'Release')?.nextElementSibling
     const updated = facts.find(term => term.textContent.trim() === 'Updated')?.nextElementSibling
     highlightUpdated(released, updated)
+    const averageValue = createElement('dd', { textContent: '-' })
+    grid.append(
+      createElement('div', {}, [createElement('dt', { textContent: 'Intelligence', title: averageTitle }),
+        averageValue])
+    )
     const value = createElement('dd', { textContent: '-' })
     grid.append(createElement('div', { className: 'blend-intelligence-fact' }, [
       createElement('dt', { textContent: 'Peak Intelligence', title: intelligenceTitle }),
@@ -320,11 +389,6 @@
         .blend-intelligence-fact a:focus-visible::after { outline: 2px solid currentColor; }
       `
     }))
-    const averageValue = createElement('dd', { textContent: '-' })
-    grid.append(
-      createElement('div', {}, [createElement('dt', { textContent: 'Avg Intelligence', title: averageTitle }),
-        averageValue])
-    )
     const [, , providerId] = window.location.pathname.split('/')
     const modelName = loadModelMetadata().then(providers => providers[providerId]?.models?.[detailSlug]?.name)
       .catch(() => undefined)
@@ -357,7 +421,7 @@
   }
 
   function removeUniformColumns(table) {
-    const names = ['Reasoning', 'Tool Call', 'Structured', 'Temperature']
+    const names = ['Reasoning', 'Tool Call', 'Temperature', ...(window.location.pathname === '/' ? [] : ['Structured'])]
     const headers = $$('thead > tr > th', table)
     const rows = $$('tbody > tr', table).filter(row => !row.classList.contains('empty-row'))
     if (!rows.length) return []
@@ -428,7 +492,6 @@
           scoreIndicator
         ])
       )
-      updatedTh.after(scoreTh)
     }
     const averageTh = scoreTh && createElement('th', { scope: 'col', className: 'sortable' })
     if (averageTh) {
@@ -436,10 +499,11 @@
       const indicator = createElement('span', { className: 'sort-indicator' })
       indicator.setAttribute('aria-hidden', 'true')
       averageTh.append(createElement('button', { type: 'button', className: 'sort-button', title: averageTitle }, [
-        'Avg Intelligence',
+        'Intelligence',
         indicator
       ]))
-      scoreTh.after(averageTh)
+      updatedTh.after(averageTh)
+      averageTh.after(scoreTh)
     }
     const perDollarTh = averageTh && createElement('th', { scope: 'col', className: 'sortable' })
     if (perDollarTh) {
@@ -450,16 +514,19 @@
         createElement('button', {
           type: 'button',
           className: 'sort-button',
-          title: 'Displayed intelligence divided by blended price'
+          title:
+            'Average Intelligence Index across efforts (each effort alone in effort view), averaged with the Arena average where available, divided by blended price'
         }, ['Intelligence per $', indicator])
       )
-      averageTh.after(perDollarTh)
+      scoreTh.after(perDollarTh)
     }
     const benchmarkMetrics = scoreTh
       ? [
         { key: 'tps', label: 'TPS', title: 'Median output tokens per second' },
         { key: 'benchmarkCost', label: 'Benchmark Cost / Task',
-          title: 'Intelligence Index benchmark cost per task in USD' }
+          title: 'Intelligence Index benchmark cost per task in USD' },
+        { key: 'arena', label: 'Arena Elo',
+          title: 'Mean of Code, Text and Agent Capability Arena ratings (higher is better)' }
       ]
       : []
     for (const metric of benchmarkMetrics) {
@@ -512,7 +579,7 @@
       ...thCells.slice(thCells.indexOf(priceCellTh) + 1),
       releasedTh,
       updatedTh,
-      ...(scoreTh ? [scoreTh, averageTh, perDollarTh] : []),
+      ...(scoreTh ? [averageTh, scoreTh, perDollarTh] : []),
       ...benchmarkMetrics.map(({ header }) => header),
       combinedScoreTh
     ]
@@ -612,7 +679,7 @@
           scoreCell.dataset.sort = ''
           averageCell.dataset.sort = ''
           perDollarCell.dataset.sort = ''
-          row.append(scoreCell, averageCell, perDollarCell)
+          row.append(averageCell, scoreCell, perDollarCell)
           for (const metric of benchmarkMetrics) {
             row.append(createElement('td', { textContent: '-', className: 'numeric' }))
           }
@@ -620,7 +687,8 @@
         const combinedScoreCell = createElement('td', { textContent: '-', className: 'numeric' })
         combinedScoreCell.dataset.sort = ''
         row.append(combinedScoreCell)
-        return { row, cell, updatedCell, scoreCell, averageCell, perDollarCell, combinedScoreCell, intelligenceScore: null }
+        return { row, cell, updatedCell, scoreCell, averageCell, perDollarCell, combinedScoreCell,
+          intelligenceScore: null }
       })
     $$('.empty-row > td[colspan]', table).forEach(cell =>
       cell.colSpan += sortableHeaders.filter(header => !thCells.includes(header)).length
@@ -630,6 +698,7 @@
     const controls = scoreTh
       && ($('dl.fact-grid') ?? createElement('dl', { className: 'fact-grid blend-score-controls' }))
     const sliders = []
+    const priceCapControl = {}
     const effortToggle = createElement('input', { type: 'checkbox' })
     let effortRows = []
 
@@ -641,9 +710,10 @@
     if (controls && window.location.pathname !== '/') {
       const weights = createElement('dd')
       const weightControls = [
-        ['blend-intelligence-weight', 'Intelligence weight'],
+        ['blend-intelligence-weight', 'Intelligence weight',
+          'Intelligence Index (average across efforts; the single effort in effort view) averaged 50/50 with the Arena average (Code, Text, Agent Capability) where available, each scaled across scored models'],
         ['blend-price-penalty', 'Price weight',
-          '15% Blend, 85% Benchmark Cost per Task'],
+          '30% Blend, 70% Benchmark Cost per Task (Blend only where no cost per task)'],
         ['blend-release-weight', 'Release weight'],
         ['blend-tps-weight', 'TPS weight']
       ]
@@ -665,6 +735,24 @@
           slider
         ]))
       })
+      const priceCapLabel = createElement('label', {
+        htmlFor: 'blend-price-cap',
+        className: 'mono',
+        title:
+          'Percent of the highest Blend price on the page. Models above the cap are excluded'
+      })
+      const priceCapSlider = createElement('input', {
+        id: 'blend-price-cap',
+        type: 'range',
+        min: '0',
+        max: '100',
+        step: String(priceCapStep),
+        value: '100'
+      })
+      priceCapSlider.addEventListener('input', updateScoreRanking)
+      priceCapControl.slider = priceCapSlider
+      priceCapControl.label = priceCapLabel
+      weights.children[1].after(createElement('div', {}, [priceCapLabel, createElement('br'), priceCapSlider]))
       controls.append(createElement('div', { className: 'blend-score-weights' }, [
         createElement('dt', { textContent: 'Score weights' }),
         weights
@@ -693,11 +781,17 @@
           && addedHeaders.some(header => row.cells[header.cellIndex]?.textContent.trim() === '-')
         )
         const headers = $$('thead > tr > th', table)
-        navigator.clipboard.writeText(JSON.stringify(incompleteRows.map(row =>
-          Object.fromEntries(headers.flatMap((header, index) =>
-            header === combinedScoreTh ? [] : [[headerName(header), row.cells[index]?.textContent.trim()]]
-          ))
-        ), null, 2))
+        navigator.clipboard.writeText(
+          JSON.stringify(
+            incompleteRows.map(row =>
+              Object.fromEntries(headers.flatMap((header, index) =>
+                header === combinedScoreTh ? [] : [[headerName(header), row.cells[index]?.textContent.trim()]]
+              ))
+            ),
+            null,
+            2
+          )
+        )
       })
       document.head.append(
         createElement('style', { textContent: `.blend-copy {
@@ -739,7 +833,7 @@
       scoreCell.title = intelligenceScore.title
       scoreCell.dataset.sort = intelligenceScore.value
       const price = Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN)
-      const perDollar = Number(intelligenceScore.value || NaN) / price
+      const perDollar = intelligenceScore.blended / price
       const valid = Number.isFinite(perDollar) && price > 0
       perDollarCell.textContent = valid ? `${perDollar.toFixed(1)}${intelligenceScore.fallback ? '*' : ''}` : '-'
       perDollarCell.dataset.sort = valid ? String(perDollar) : ''
@@ -751,6 +845,8 @@
           ? '-'
           : key === 'tps'
           ? String(Math.ceil(value))
+          : arenaKeys.includes(key)
+          ? String(Math.round(value))
           : currency.format(value)
       }
     }
@@ -830,10 +926,22 @@
       const now = Date.now()
       const day = 86_400_000
       const activeRows = effortToggle.checked ? effortRows : releaseCells
+      const blendPrices = activeRows
+        .map(({ row }) => Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN))
+        .filter(price => Number.isFinite(price) && price >= 0)
+      const maximumBlendPrice = Math.max(0, ...blendPrices)
+      const priceCapPercent = Number(priceCapControl.slider?.value ?? 100)
+      const priceCap = priceCapPercent >= 100 ? Infinity : maximumBlendPrice * priceCapPercent / 100
+      if (priceCapControl.label) {
+        priceCapControl.label.textContent = Number.isFinite(priceCap)
+          ? `Max blend price ($${priceCap.toFixed(2)})`
+          : 'Max blend price (none)'
+      }
       const inputs = activeRows.flatMap(({ row, cell, intelligenceScore, combinedScoreCell }) => {
         const price = Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN)
-        const quality = Number(intelligenceScore?.value || NaN)
-        if (!Number.isFinite(price) || price < 0 || !Number.isFinite(quality)) {
+        const quality = Number((effortToggle.checked ? intelligenceScore?.value : intelligenceScore?.average) || NaN)
+        const aboveCap = price > priceCap
+        if (!Number.isFinite(price) || price < 0 || !Number.isFinite(quality) || aboveCap) {
           combinedScoreCell.textContent = '-'
           combinedScoreCell.title = ''
           combinedScoreCell.dataset.sort = ''
@@ -850,20 +958,27 @@
         const minimumCost = Math.log(inputs[0].price + 0.01)
         const maximumCost = Math.log(inputs.at(-1).price + 0.01)
         const scale = (value, min, max) => min === max ? 1 : (value - min) / (max - min)
+        const arenaValues = inputs.map(({ intelligenceScore }) => intelligenceScore.arena).filter(Number.isFinite)
+        const [minimumArena, maximumArena] = [Math.min(...arenaValues), Math.max(...arenaValues)]
+        const qualityScoreOf = ({ quality, intelligenceScore }) => {
+          const intelligence = scale(quality, minimumQuality, maximumQuality)
+          if (!Number.isFinite(intelligenceScore.arena)) return intelligence
+          return (intelligence + scale(intelligenceScore.arena, minimumArena, maximumArena)) / 2
+        }
         const scoreMetrics = benchmarkMetrics
         const metricRanges = scoreMetrics.map(({ key }) => {
           const values = inputs.map(({ intelligenceScore }) => intelligenceScore[key]).filter(Number.isFinite)
           return [Math.min(...values), Math.max(...values)]
         })
-        let bestQuality = -Infinity
+        let bestQualityScore = -Infinity
         let frontierPrice
         for (const { price, quality, releasedAt, intelligenceScore, combinedScoreCell } of inputs) {
-          if (quality > bestQuality) {
-            bestQuality = quality
+          const qualityScore = qualityScoreOf({ quality, intelligenceScore })
+          if (qualityScore > bestQualityScore) {
+            bestQualityScore = qualityScore
             frontierPrice = price
           }
-          const frontier = quality === bestQuality && price === frontierPrice
-          const qualityScore = scale(quality, minimumQuality, maximumQuality)
+          const frontier = qualityScore === bestQualityScore && price === frontierPrice
           const costScore = scale(-Math.log(price + 0.01), -maximumCost, -minimumCost)
           const ageDays = Math.max(0, now - releasedAt) / day
           const recencyScore = Number.isFinite(ageDays) ? 2 ** (-ageDays / 180) : 0
@@ -871,11 +986,11 @@
             const value = intelligenceScore[key]
             if (!Number.isFinite(value)) return NaN
             const [min, max] = metricRanges[index]
-            return key === 'tps' ? scale(value, min, max) : scale(-value, -max, -min)
+            return ['tps', ...arenaKeys].includes(key) ? scale(value, min, max) : scale(-value, -max, -min)
           })
           const [tpsScore, taskCostScore] = metricScores
-          const taskWeight = Number.isFinite(taskCostScore) ? 0.35 : 0
-          const priceScore = (0.15 * costScore + taskWeight * (taskCostScore || 0)) / (0.15 + taskWeight)
+          const taskWeight = Number.isFinite(taskCostScore) ? 0.7 : 0
+          const priceScore = (1 - taskWeight) * costScore + taskWeight * (taskCostScore || 0)
           const components = [qualityScore, priceScore, recencyScore, tpsScore]
           let weightedScore = 0
           let availableWeight = 0
@@ -901,9 +1016,9 @@
               const value = metricScores[index]
               return `${label} ${Number.isFinite(value) ? scoreFormatter.format(value) : 'unavailable'}`
             }),
-            `${
-              effortToggle.checked ? 'Intelligence' : 'Peak Intelligence'
-            }: ${quality}${marker} · ${intelligenceScore.title}`,
+            `${effortToggle.checked ? 'Intelligence' : 'Average Intelligence'}: ${
+              quality.toFixed(1)
+            }${marker} · ${intelligenceScore.title}`,
             intelligenceScore.fallback && `Fallback score from ${intelligenceScore.matchedSlug}`,
             frontier && 'Pareto frontier: no model is at least as intelligent and as cheap, with one metric better'
           ].filter(Boolean).join(' · ')

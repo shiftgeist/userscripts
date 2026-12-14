@@ -23,6 +23,7 @@ type SetupOptions = {
   time?: number
   onMetadataFetch?: () => void
   feed?: unknown
+  arena?: Record<string, unknown[]>
 }
 
 const script = readFileSync(new URL('./blend-model-pricing.user.js', import.meta.url), 'utf8')
@@ -109,7 +110,7 @@ function element(tag: string, text = ''): any {
 async function setup(
   models: Model[],
   pathname = '/providers/example/',
-  { cache, time = now, onMetadataFetch, feed }: SetupOptions = {}
+  { cache, time = now, onMetadataFetch, feed, arena = {} }: SetupOptions = {}
 ) {
   const head = element('tr')
   head.append(element('th', 'Price'))
@@ -159,9 +160,9 @@ async function setup(
     scores.map(([effort, score, tps, cost], index) => ({
       slug: index ? `${id}-${effort?.toLowerCase()}` : id,
       name: effort && name ? `${name} (${effort})` : name,
-      evaluations: { artificial_analysis_intelligence_index: score },
-      performance: { median_output_tokens_per_second: tps },
-      intelligence_index_cost: { cost_per_task: { total_cost: cost } }
+      score,
+      tps,
+      cost
     }))
   )
   vm.runInNewContext(script, {
@@ -182,10 +183,22 @@ async function setup(
       observe() {}
     },
     fetch: async (url: string) => {
-      if (feed) {
-        if (url.endsWith('/llms.json')) return { ok: true, json: async () => feed }
+      const json = (body: unknown) => ({ ok: true, json: async () => body })
+      if (url.endsWith('/latest.json')) return json({ date: '2026-12-10' })
+      if (url.includes('/data/') && url.endsWith('.json')) {
+        return json({ models: arena[url.split('/').at(-1)!.replace(/\.json$/, '')] ?? [] })
       }
-      if (url !== '/api.json') return { ok: true, json: async () => ({ models: benchmarks }) }
+      if (url.endsWith('/llms.json')) {
+        return json({
+          models: benchmarks.map(({ name, cost }) => ({ name, intelligence_index_cost: { cost_per_task: { total_cost: cost } } }))
+        })
+      }
+      if (url.includes('/data-aa/') && url.endsWith('.json')) {
+        return json(feed ?? {
+          models: benchmarks.map(({ slug, name, score, tps }) => ({ model: slug, name_full: name, index: score, speed: tps }))
+        })
+      }
+      if (url !== '/api.json') return json({ models: [] })
       onMetadataFetch?.()
       return Response.json({ example: { models: metadata } })
     },
@@ -198,11 +211,21 @@ async function setup(
     }
   })
   await new Promise(resolve => setImmediate(resolve))
+  const findById = (node: any, id: string): any =>
+    node.id === id
+      ? node
+      : node.children.map((child: any) => typeof child === 'string' ? undefined : findById(child, id)).find(Boolean)
+  const weightControls = () => grid.children[0].children[1].children
+    .filter((control: any) => control.children.at(-1)?.id !== 'blend-price-cap')
   return {
+    priceCap: () => findById(grid, 'blend-price-cap'),
+    weightOrder: () => grid.children[0].children[1].children.map((control: any) => control.children.at(-1)?.id),
+    capLabel: () => grid.children[0].children[1].children
+      .find((control: any) => control.children.at(-1)?.id === 'blend-price-cap').children[0].textContent,
     sliders: pathname === '/'
       ? undefined
-      : grid.children[0].children[1].children.map((control: any) => control.children.at(-1)),
-    weightLabels: () => grid.children[0].children[1].children.map((control: any) => control.children[0].textContent),
+      : weightControls().map((control: any) => control.children.at(-1)),
+    weightLabels: () => weightControls().map((control: any) => control.children[0].textContent),
     toggleEffort(checked: boolean) {
       const findCheckbox = (node: any): any =>
         node.type === 'checkbox'
@@ -270,7 +293,7 @@ test('does not guess a benchmark for the provider-specific Kimi Cyber model', as
   ])
   const [peak] = column('Peak Intelligence')
   assert.equal(peak.textContent, '-')
-  assert.equal(column('Avg Intelligence')[0].textContent, '-')
+  assert.equal(column('Intelligence')[0].textContent, '-')
 })
 
 test('uses the unlabeled Amazon Ergo benchmark for the provider-specific Ergo model', async () => {
@@ -281,7 +304,7 @@ test('uses the unlabeled Amazon Ergo benchmark for the provider-specific Ergo mo
   const [peak] = column('Peak Intelligence')
   assert.equal(peak.textContent, '38*')
   assert.match(peak.title, /Fallback score from amazon-ergo/)
-  assert.equal(column('Avg Intelligence')[0].textContent, '38.0*')
+  assert.equal(column('Intelligence')[0].textContent, '38.0*')
 })
 
 test('matches decorated model names when no exact benchmark slug exists', async () => {
@@ -318,10 +341,38 @@ test('matches a benchmark name with a trailing snapshot date', async () => {
   assert.equal(column('Peak Intelligence')[0].textContent, '42*')
 })
 
-test('scores peak intelligence alongside logarithmic blended cost', async () => {
+test('scores average intelligence alongside logarithmic blended cost', async () => {
   const { scores, column } = await setup(models)
-  assert.equal(column('Avg Intelligence')[1].textContent, '40.0')
-  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.667', '0.583', '0.333'])
+  assert.equal(column('Intelligence')[1].textContent, '40.0')
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.667', '0.500', '0.333'])
+})
+
+test('scores the average across efforts by default and each effort alone in effort view', async () => {
+  const { column, toggleEffort } = await setup([
+    { id: 'x', name: 'X', price: 1, scores: [['Low', 20], ['Max', 60]] },
+    { id: 'y', name: 'Y', price: 1, scores: [['Max', 50]] },
+    { id: 'z', name: 'Z', price: 1, scores: [['Max', 30]] }
+  ])
+  assert.deepEqual(column('Score').map(cell => cell.dataset.sort).sort(), ['0.667', '0.833', '1.000'])
+  toggleEffort(true)
+  assert.deepEqual(column('Score').map(cell => cell.dataset.sort).sort(), ['0.667', '0.750', '0.917', '1.000'])
+})
+
+test('shows Intelligence, then Peak Intelligence, then Intelligence per $', async () => {
+  const { header } = await setup(models)
+  assert.equal(header('Peak Intelligence').cellIndex, header('Intelligence').cellIndex + 1)
+  assert.equal(header('Intelligence per $').cellIndex, header('Peak Intelligence').cellIndex + 1)
+})
+
+test('max blend price slider sits directly below the price weight', async () => {
+  const { weightOrder } = await setup(models)
+  assert.deepEqual(weightOrder(), [
+    'blend-intelligence-weight',
+    'blend-price-penalty',
+    'blend-price-cap',
+    'blend-release-weight',
+    'blend-tps-weight'
+  ])
 })
 
 test('slider changes use relative weights', async () => {
@@ -335,7 +386,7 @@ test('slider changes use relative weights', async () => {
   assert.deepEqual(scores().map(cell => cell.dataset.sort), ['1.000', '0.500', '0.000'])
   sliders[1].value = '0'
   sliders[1].dispatch('input')
-  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.417', '0.333', '0.333'])
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.333', '0.333', '0.333'])
 })
 
 test('displays weights that sum to 100% without moving the sliders', async () => {
@@ -366,7 +417,7 @@ test('effort mode preserves the active sort in both directions and hides the ave
     { ...models[1], scores: [['Low', 30, 30.2], ['Max', 50, 20.3]] }
   ])
   const tps = header('TPS')
-  const average = header('Avg Intelligence')
+  const average = header('Intelligence')
   const directions: [string, string[], string[]][] = [
     ['ascending', ['10.1', '20.3'], ['10.1', '20.3', '30.2']],
     ['descending', ['20.3', '10.1'], ['30.2', '20.3', '10.1']]
@@ -376,7 +427,7 @@ test('effort mode preserves the active sort in both directions and hides the ave
     toggleEffort(true)
     assert.equal(tps.getAttribute('aria-sort'), direction)
     assert.equal(average.hidden, true)
-    assert.ok(column('Avg Intelligence').every(cell => cell.hidden))
+    assert.ok(column('Intelligence').every(cell => cell.hidden))
     assert.deepEqual(column('TPS').map(cell => cell.dataset.sort), variants)
     assert.deepEqual(column('TPS').map(cell => cell.textContent), variants.map(value =>
       String(Math.ceil(Number(value)))
@@ -460,4 +511,115 @@ test('falls back to the nearest older real Claude Fable revision for a missing m
   const [fallback] = column('Peak Intelligence')
   assert.equal(fallback.textContent, '65*')
   assert.match(fallback.title, /Fallback score from claude-fable-5-2/)
+})
+
+test('shows the highest Code Arena rating across a model\'s effort variants', async () => {
+  const { column } = await setup([
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', price: 1, scores: [['Max', 64]] },
+    { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', price: 1 }
+  ], '/providers/example/', {
+    arena: { webdev: [
+      { model: 'gpt-6-3-astra-max', model_display: 'GPT-6.3 Astra (Max)', score: 1951.3, ci: 21.8 },
+      { model: 'gpt-6-3-astra-high', model_display: 'GPT-6.3 Astra (High)', score: 1900.1, ci: 5 }
+    ] }
+  })
+  assert.deepEqual(column('Arena Elo').map(cell => cell.textContent), ['1951', '-'])
+})
+
+test('intelligence weight averages Intelligence Index and Code Arena, scaled across scored models', async () => {
+  const { sliders, scores } = await setup([
+    { id: 'a', name: 'A', price: 1, scores: [['Max', 40]] },
+    { id: 'b', name: 'B', price: 1, scores: [['Max', 60]] },
+    { id: 'c', name: 'C', price: 1, scores: [['Max', 45]] }
+  ], '/providers/example/', {
+    arena: { webdev: [
+      { model: 'a-max', model_display: 'A (Max)', score: 1800, ci: 5 },
+      { model: 'b-max', model_display: 'B (Max)', score: 1750, ci: 5 },
+      { model: 'c-max', model_display: 'C (Max)', score: 1700, ci: 5 }
+    ] }
+  })
+  for (const [index, slider] of sliders.entries()) {
+    slider.value = index === 0 ? '1' : '0'
+    slider.dispatch('input')
+  }
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), ['0.750', '0.500', '0.125'])
+})
+
+test('intelligence per dollar averages Intelligence Index with the arena average across boards on the index scale', async () => {
+  const { column } = await setup([
+    { id: 'a', name: 'A', price: 1, scores: [['Max', 40]] },
+    { id: 'b', name: 'B', price: 1, scores: [['Max', 60]] },
+    { id: 'c', name: 'C', price: 1, scores: [['Max', 45]] }
+  ], '/providers/example/', {
+    arena: {
+      webdev: [
+        { model: 'a-max', model_display: 'A (Max)', score: 1800, ci: 5 },
+        { model: 'b-max', model_display: 'B (Max)', score: 1750, ci: 5 },
+        { model: 'c-max', model_display: 'C (Max)', score: 1700, ci: 5 }
+      ],
+      text: [
+        { model: 'a-max', model_display: 'A (Max)', score: 1600, ci: 5 },
+        { model: 'b-max', model_display: 'B (Max)', score: 1800, ci: 5 },
+        { model: 'c-max', model_display: 'C (Max)', score: 1600, ci: 5 }
+      ]
+    }
+  })
+  assert.deepEqual(column('Intelligence per $').map(cell => cell.textContent), ['44.0', '60.0', '42.5'])
+})
+
+test('intelligence per dollar uses average across efforts by default and each effort alone in effort view', async () => {
+  const { column, toggleEffort } = await setup([
+    { id: 'x', name: 'X', price: 2, scores: [['Low', 20], ['Max', 60]] }
+  ])
+  assert.deepEqual(column('Intelligence per $').map(cell => cell.textContent), ['20.0'])
+  toggleEffort(true)
+  assert.deepEqual(column('Intelligence per $').map(cell => cell.textContent).sort(), ['10.0', '30.0'])
+})
+
+test('arena column averages the Code, Text and Agent Capability ratings that exist for each model', async () => {
+  const { column } = await setup([
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', price: 1, scores: [['Max', 64]] },
+    { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', price: 1 }
+  ], '/providers/example/', {
+    arena: {
+      webdev: [{ model: 'gpt-6-3-astra-max', model_display: 'GPT-6.3 Astra (Max)', score: 1951.3, ci: 21.8 }],
+      text: [{ model: 'gpt-6-3-astra-max', model_display: 'GPT-6.3 Astra (Max)', score: 1510.4, ci: 6 }],
+      'agent-capability': [
+        { model: 'gpt-6-3-astra-max', model_display: 'GPT-6.3 Astra (Max)', score: 1430.7, ci: null },
+        { model: 'gemini-4-carbon-high', model_display: 'Gemini 4 Carbon (High)', score: 1400.4, ci: null }
+      ]
+    }
+  })
+  assert.deepEqual(column('Arena Elo').map(cell => cell.textContent), ['1631', '1400'])
+})
+
+test('max blend price cap compares Blend price alone and leaves cost per task to the price score', async () => {
+  const { sliders, scores, priceCap, capLabel } = await setup([
+    { id: 'a', name: 'A', price: 1, scores: [['Max', 50, undefined, 10]] },
+    { id: 'b', name: 'B', price: 5, scores: [['Max', 50]] },
+    { id: 'c', name: 'C', price: 2, scores: [['Max', 50, undefined, 1]] }
+  ], '/providers/example/')
+  for (const [index, slider] of sliders.entries()) {
+    slider.value = index === 1 ? '1' : '0'
+    slider.dispatch('input')
+  }
+  priceCap().value = '70'
+  priceCap().dispatch('input')
+  assert.equal(capLabel(), 'Max blend price ($3.50)')
+  assert.deepEqual(scores().map(cell => cell.dataset.sort).sort(), ['', '0.300', '0.700'])
+})
+
+test('max blend price cap excludes models priced above it from the combined score', async () => {
+  const { sliders, scores, priceCap } = await setup([
+    { id: 'a', name: 'A', price: 1, scores: [['Max', 50]] },
+    { id: 'b', name: 'B', price: 2, scores: [['Max', 50]] },
+    { id: 'c', name: 'C', price: 4, scores: [['Max', 50]] }
+  ], '/providers/example/')
+  for (const [index, slider] of sliders.entries()) {
+    slider.value = index === 1 ? '1' : '0'
+    slider.dispatch('input')
+  }
+  priceCap().value = '60'
+  priceCap().dispatch('input')
+  assert.deepEqual(scores().map(cell => cell.dataset.sort).sort(), ['', '0.000', '1.000'])
 })
