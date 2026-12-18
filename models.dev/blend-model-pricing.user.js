@@ -2,7 +2,7 @@
 // @name        Blend Model Pricing
 // @namespace   shiftgeist
 // @icon        https://www.google.com/s2/favicons?sz=64&domain=models.dev
-// @version     0.0.9
+// @version     0.0.10
 //
 // @match       https://models.dev/*
 // @grant       none
@@ -45,7 +45,7 @@
       `${url.pathname}?${query ? `${query}&` : ''}${lastRefreshed}${url.hash}`)
   }
   let scoreRefresh
-  let arenaLookup = () => undefined
+  let arenaLookup = slug => undefined
   let modelMetadata
 
   function loadModelMetadata() {
@@ -183,12 +183,9 @@
       })
       const round = value => Number.isFinite(value) ? Math.round(value) : null
       const arena = Object.fromEntries(
-        Object.keys(arenaBoards).map((key,
-          index) => [key,
-          arenaResponses[index].models.map((
-            { model, score, ci, model_display }
-          ) => [model, round(score), round(ci), model_display])]
-        )
+        Object.keys(arenaBoards).map((key, index) => [key, arenaResponses[index].models.map((
+          { model, score, ci, model_display }
+        ) => [model, round(score), round(ci), model_display])])
       )
 
       const updated = { ...attempt, scores, arena }
@@ -344,12 +341,13 @@
       : ''
     const marker = fallback ? '*' : ''
     const text = entry ? `${value}${marker}` : '-'
-    const average = entry ? entries.reduce((sum, benchmark) => sum + benchmark.score, 0) / entries.length : ''
+    const average = entries.reduce((sum, benchmark) => sum + benchmark.score, 0) / entries.length
     const averageText = entry ? `${average.toFixed(1)}${marker}` : '-'
     const averageCoverage = entry ? coverage : ''
     const arena = arenaLookup(slug)
     const blended = entry && Number.isFinite(arena?.index) ? (average + arena.index) / 2 : entry ? average : NaN
-    return { value, title, text, fallback, matchedSlug: entry?.slug, average, averageText, averageCoverage, entries,
+    return { value, title, text, fallback, matchedSlug: entry?.slug, average: entry ? average : '', averageText,
+      averageCoverage, entries,
       tps: entry?.tps, benchmarkCost: entry?.benchmarkCost, arena: arena?.score, blended }
   }
 
@@ -607,6 +605,7 @@
       }, true)
     })
 
+    setSortDirection(updatedTh, 'descending')
     const priceCells = $$(`tbody > tr > td:nth-child(${thCells.indexOf(priceCellTh) + 1})`, table)
     log('priceCells', priceCells)
 
@@ -688,7 +687,7 @@
         combinedScoreCell.dataset.sort = ''
         row.append(combinedScoreCell)
         return { row, cell, updatedCell, scoreCell, averageCell, perDollarCell, combinedScoreCell,
-          intelligenceScore: null }
+          intelligenceScore: null, slug: null }
       })
     $$('.empty-row > td[colspan]', table).forEach(cell =>
       cell.colSpan += sortableHeaders.filter(header => !thCells.includes(header)).length
@@ -738,8 +737,7 @@
       const priceCapLabel = createElement('label', {
         htmlFor: 'blend-price-cap',
         className: 'mono',
-        title:
-          'Percent of the highest Blend price on the page. Models above the cap are excluded'
+        title: 'Percent of the highest Blend price on the page. Models above the cap are excluded'
       })
       const priceCapSlider = createElement('input', {
         id: 'blend-price-cap',
@@ -784,9 +782,11 @@
         navigator.clipboard.writeText(
           JSON.stringify(
             incompleteRows.map(row =>
-              Object.fromEntries(headers.flatMap((header, index) =>
-                header === combinedScoreTh ? [] : [[headerName(header), row.cells[index]?.textContent.trim()]]
-              ))
+              Object.fromEntries(
+                headers.flatMap((header, index) =>
+                  header === combinedScoreTh ? [] : [[headerName(header), row.cells[index]?.textContent.trim()]]
+                )
+              )
             ),
             null,
             2
@@ -1087,7 +1087,9 @@
         }
       }
       if (effortToggle.checked) renderEffortRows()
-      for (const header of [scoreTh, averageTh, perDollarTh, ...benchmarkMetrics.map(({ header }) => header)]) {
+      for (const header of [updatedTh, scoreTh, averageTh, perDollarTh,
+        ...benchmarkMetrics.map(({ header }) => header)])
+      {
         const direction = header?.getAttribute('aria-sort')
         if (direction) sortRows(header, direction)
       }
