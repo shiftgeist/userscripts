@@ -11,6 +11,9 @@ type Model = {
   price: number | null
   released?: string
   scores?: Score[]
+  href?: string
+  copyValue?: string | null
+  copySource?: string
 }
 
 type MetadataCache = {
@@ -24,6 +27,7 @@ type SetupOptions = {
   onMetadataFetch?: () => void
   feed?: unknown
   arena?: Record<string, unknown[]>
+  localStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void }
 }
 
 const script = readFileSync(new URL('./blend-model-pricing.user.js', import.meta.url), 'utf8')
@@ -73,6 +77,11 @@ function element(tag: string, text = ''): any {
         children.push(node)
       }
     },
+    replaceChildren(...nodes: any[]) {
+      text = ''
+      children.length = 0
+      this.append(...nodes)
+    },
     after(...nodes: any[]) {
       for (const node of nodes) node.parent = this.parent
       this.parent.children.splice(this.cellIndex + 1, 0, ...nodes)
@@ -96,6 +105,12 @@ function element(tag: string, text = ''): any {
       return clone
     },
     querySelector: (selector: string) => children.find(child => child.tag === selector) ?? null,
+    querySelectorAll: (selector: string): any[] =>
+      children.flatMap(child =>
+        typeof child === 'string'
+          ? []
+          : [...(child.tag === selector ? [child] : []), ...child.querySelectorAll(selector)]
+      ),
     setAttribute: (name: string, value: string) => attributes.set(name, value),
     removeAttribute: (name: string) => attributes.delete(name),
     getAttribute: (name: string) => attributes.get(name) ?? null,
@@ -110,24 +125,37 @@ function element(tag: string, text = ''): any {
 async function setup(
   models: Model[],
   pathname = '/providers/example/',
-  { cache, time = now, onMetadataFetch, feed, arena = {} }: SetupOptions = {}
+  { cache, time = now, onMetadataFetch, feed, arena = {}, localStorage }: SetupOptions = {}
 ) {
   const head = element('tr')
   head.append(element('th', 'Price'))
   const grid: any = Object.assign(element('dl'), { isConnected: true })
-  const rows: any[] = models.map(({ id, price }) => {
+  const section = element('section')
+  const tableWrap = element('div')
+  section.append(tableWrap)
+  const rows: any[] = models.map(({ id, price, href, copyValue, copySource }) => {
     const row = element('tr')
     row.cells = row.children
     row.append(element('td', price === null ? '-' : `$${price} / $${price}`))
-    row.querySelector = (selector: string) =>
-      selector === '[data-copy-value]'
-        ? { dataset: { copyValue: `example/${id}` } }
-        : null
+    row.querySelector = (selector: string) => {
+      if (selector === '[data-copy-value]') {
+        if (copyValue === null) return null
+        return { dataset: { copyValue: copyValue ?? `example/${id}` } }
+      }
+      if (selector === '.copy-source' && copySource !== undefined) {
+        return { textContent: copySource }
+      }
+      if (selector === 'a[href^="/models/"]' && href !== undefined) {
+        return { getAttribute: (name: string) => name === 'href' ? href : null, textContent: id }
+      }
+      return null
+    }
     return row
   })
   const body = { children: rows }
   for (const row of rows) row.parent = body
   const table = {
+    parentElement: tableWrap,
     tBodies: [{
       rows,
       append(row: any) {
@@ -165,6 +193,7 @@ async function setup(
       cost
     }))
   )
+  const mutationCallbacks: { target: any; callback: () => void }[] = []
   vm.runInNewContext(script, {
     AbortSignal,
     URL,
@@ -180,7 +209,13 @@ async function setup(
       querySelector: (selector: string) => selector === '.table-wrap > table' ? table : grid
     },
     MutationObserver: class {
-      observe() {}
+      callback: () => void
+      constructor(callback: () => void) {
+        this.callback = callback
+      }
+      observe(target: any) {
+        mutationCallbacks.push({ target, callback: this.callback })
+      }
     },
     fetch: async (url: string) => {
       const json = (body: unknown) => ({ ok: true, json: async () => body })
@@ -190,12 +225,16 @@ async function setup(
       }
       if (url.endsWith('/llms.json')) {
         return json({
-          models: benchmarks.map(({ name, cost }) => ({ name, intelligence_index_cost: { cost_per_task: { total_cost: cost } } }))
+          models: benchmarks.map(({ name, cost }) => ({ name,
+            intelligence_index_cost: { cost_per_task: { total_cost: cost } } })
+          )
         })
       }
       if (url.includes('/data-aa/') && url.endsWith('.json')) {
         return json(feed ?? {
-          models: benchmarks.map(({ slug, name, score, tps }) => ({ model: slug, name_full: name, index: score, speed: tps }))
+          models: benchmarks.map(({ slug, name, score, tps }) => ({ model: slug, name_full: name, index: score,
+            speed: tps })
+          )
         })
       }
       if (url !== '/api.json') return json({ models: [] })
@@ -207,7 +246,7 @@ async function setup(
     window: {
       caches: cache && { open: async () => cache },
       location: { pathname, href: `https://models.dev${pathname}` },
-      localStorage: { getItem: () => null, setItem() {} }
+      localStorage: localStorage ?? { getItem: () => null, setItem() {} }
     }
   })
   await new Promise(resolve => setImmediate(resolve))
@@ -215,13 +254,38 @@ async function setup(
     node.id === id
       ? node
       : node.children.map((child: any) => typeof child === 'string' ? undefined : findById(child, id)).find(Boolean)
-  const weightControls = () => grid.children[0].children[1].children
-    .filter((control: any) => control.children.at(-1)?.id !== 'blend-price-cap')
+  const weightControls = () =>
+    grid.children[0].children[1].children
+      .filter((control: any) => control.children.at(-1)?.id !== 'blend-price-cap')
+  const visibleRows = () =>
+    rows.filter(row =>
+      !row.hidden && !row.classList.contains('blend-effort-source') && !row.classList.contains('blend-highlight-hidden')
+    )
   return {
+    grid,
+    section,
+    rows,
+    visibleRows,
+    notifyHiddenChange(target: any) {
+      mutationCallbacks.filter(entry => entry.target === target).forEach(entry => entry.callback())
+    },
     priceCap: () => findById(grid, 'blend-price-cap'),
+    highlightInput: () => findById(grid, 'blend-highlight-models'),
+    onlyHighlightedToggle: () => findById(grid, 'blend-only-highlighted'),
+    setHighlightIds(value: string) {
+      const input = findById(grid, 'blend-highlight-models')
+      input.value = value
+      input.dispatch('input')
+    },
+    toggleOnlyHighlighted(checked: boolean) {
+      const toggle = findById(grid, 'blend-only-highlighted')
+      toggle.checked = checked
+      toggle.dispatch('change')
+    },
     weightOrder: () => grid.children[0].children[1].children.map((control: any) => control.children.at(-1)?.id),
-    capLabel: () => grid.children[0].children[1].children
-      .find((control: any) => control.children.at(-1)?.id === 'blend-price-cap').children[0].textContent,
+    capLabel: () =>
+      grid.children[0].children[1].children
+        .find((control: any) => control.children.at(-1)?.id === 'blend-price-cap').children[0].textContent,
     sliders: pathname === '/'
       ? undefined
       : weightControls().map((control: any) => control.children.at(-1)),
@@ -234,6 +298,22 @@ async function setup(
       const toggle = findCheckbox(grid)
       toggle.checked = checked
       toggle.dispatch('change')
+    },
+    effortOptions() {
+      const findOptions = (node: any): any =>
+        node.classList?.contains('blend-effort-options')
+          ? node
+          : node.children.map((child: any) => typeof child === 'string' ? undefined : findOptions(child)).find(Boolean)
+      return findOptions(grid)
+    },
+    toggleEffortOption(effort: string, checked: boolean) {
+      const findCheckbox = (node: any): any =>
+        node.type === 'checkbox' && node.dataset?.effort === effort
+          ? node
+          : node.children.map((child: any) => typeof child === 'string' ? undefined : findCheckbox(child)).find(Boolean)
+      const checkbox = findCheckbox(grid)
+      checkbox.checked = checked
+      checkbox.dispatch('change')
     },
     header: (name: string) => head.children.find((header: any) => header.textContent.replace(/[↑↓]/g, '') === name),
     sortBy: (name: string) =>
@@ -513,7 +593,7 @@ test('falls back to the nearest older real Claude Fable revision for a missing m
   assert.match(fallback.title, /Fallback score from claude-fable-5-2/)
 })
 
-test('shows the highest Code Arena rating across a model\'s effort variants', async () => {
+test("shows the highest Code Arena rating across a model's effort variants", async () => {
   const { column } = await setup([
     { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', price: 1, scores: [['Max', 64]] },
     { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', price: 1 }
@@ -622,4 +702,267 @@ test('max blend price cap excludes models priced above it from the combined scor
   priceCap().value = '60'
   priceCap().dispatch('input')
   assert.deepEqual(scores().map(cell => cell.dataset.sort).sort(), ['', '0.000', '1.000'])
+})
+
+test('highlights rows matching comma-separated model IDs inside the new fact cell', async () => {
+  const { grid, rows, highlightInput, onlyHighlightedToggle, setHighlightIds } = await setup([
+    { id: 'gpt-6-astra', name: 'GPT-6 Astra', price: 1 },
+    { id: 'gpt-6-astra-healthcare', name: 'GPT-6 Astra Healthcare', price: 2 },
+    { id: 'claude-fable-5-1', name: 'Claude Fable 5.1', price: 3 }
+  ])
+  const input = highlightInput()
+  const toggle = onlyHighlightedToggle()
+  assert.ok(input)
+  assert.ok(toggle)
+  const factCell = grid.children.find((cell: any) => cell.children[0]?.textContent === 'Highlight/Filter models')
+  assert.ok(factCell)
+  assert.ok(factCell.children[1].children.includes(input))
+  assert.ok(factCell.children[1].children.some((child: any) => child.children?.includes(toggle)))
+
+  setHighlightIds(' gpt-6-astra , , claude-fable-5.1 , ')
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [true, false, true])
+
+  setHighlightIds('')
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [false, false, false])
+})
+
+test('highlights canonical links on non-provider pages and Bedrock/OpenRouter variants', async () => {
+  const { rows: homeRows, setHighlightIds: setHomeIds } = await setup([
+    { id: 'gpt-6-astra', price: 1, copyValue: null, href: '/models/openai/gpt-6-astra' },
+    { id: 'claude-fable-5-1', price: 2, copyValue: null, href: '/models/anthropic/claude-fable-5-1' },
+    { id: 'gemini-4-carbon', price: 3, copyValue: null, href: '/models/google/gemini-4-carbon' }
+  ], '/')
+  setHomeIds('gpt-6-astra, anthropic/claude-fable-5.1')
+  assert.deepEqual(homeRows.map(row => row.classList.contains('blend-highlighted')), [true, true, false])
+
+  const { rows: providerRows, setHighlightIds: setProviderIds } = await setup([
+    {
+      id: 'openai/gpt-6-astra',
+      price: 1,
+      copyValue: 'openrouter/openai/gpt-6-astra',
+      copySource: 'openai/gpt-6-astra',
+      href: '/models/openai/gpt-6-astra'
+    },
+    {
+      id: 'openai/gpt-6-astra-pro',
+      price: 5,
+      copyValue: 'openrouter/openai/gpt-6-astra-pro',
+      copySource: 'openai/gpt-6-astra-pro',
+      href: '/models/openai/gpt-6-astra'
+    },
+    {
+      id: 'us.anthropic.claude-fable-5-1',
+      price: 3,
+      copyValue: 'amazon-bedrock/us.anthropic.claude-fable-5-1',
+      copySource: 'us.anthropic.claude-fable-5-1',
+      href: '/models/anthropic/claude-fable-5-1'
+    },
+    {
+      id: 'global.anthropic.claude-fable-5-1',
+      price: 3,
+      copyValue: 'amazon-bedrock/global.anthropic.claude-fable-5-1',
+      copySource: 'global.anthropic.claude-fable-5-1',
+      href: '/models/anthropic/claude-fable-5-1'
+    }
+  ])
+  setProviderIds('gpt-6-astra, claude-fable-5.1')
+  assert.deepEqual(providerRows.map(row => row.classList.contains('blend-highlighted')), [true, false, true, true])
+  setProviderIds('us.anthropic.claude-fable-5-1')
+  assert.deepEqual(providerRows.map(row => row.classList.contains('blend-highlighted')), [false, false, true, false])
+})
+
+test('only highlighted toggle filters rows, updates adjacent price coloring, and keeps scores', async () => {
+  const { rows, visibleRows, scores, column, setHighlightIds, toggleOnlyHighlighted } = await setup([
+    { id: 'gpt-6-astra', name: 'GPT-6 Astra', price: 1, scores: [['Max', 60]] },
+    { id: 'middle', name: 'Middle', price: 2, scores: [['Max', 40]] },
+    { id: 'claude-fable-5-1', name: 'Claude Fable 5.1', price: 1, scores: [['Max', 50]] }
+  ])
+  const initialScores = scores().map(cell => cell.dataset.sort)
+  const colored = () => column('Blend').map(cell => Boolean(cell.children[0]?.style.color))
+  assert.deepEqual(colored(), [false, false, false])
+
+  setHighlightIds('gpt-6-astra, claude-fable-5.1')
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [true, false, true])
+
+  toggleOnlyHighlighted(true)
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlight-hidden')), [false, true, false])
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [false, false, false])
+  assert.deepEqual(visibleRows().map(row => row.cells[0].textContent), ['$1 / $1', '$1 / $1'])
+  assert.deepEqual(colored(), [true, false, true])
+  assert.deepEqual(scores().map(cell => cell.dataset.sort), initialScores)
+
+  toggleOnlyHighlighted(false)
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlight-hidden')), [false, false, false])
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [true, false, true])
+  assert.deepEqual(colored(), [false, false, false])
+})
+
+test('only highlighted filter stays synchronized when toggling By effort in either order', async () => {
+  const { visibleRows, setHighlightIds, toggleOnlyHighlighted, toggleEffort } = await setup([
+    { id: 'gpt-6-astra', name: 'GPT-6 Astra', price: 1, scores: [['Low', 20], ['Max', 60]] },
+    { id: 'other', name: 'Other', price: 2, scores: [['Max', 50]] }
+  ])
+  setHighlightIds('gpt-6-astra')
+  toggleOnlyHighlighted(true)
+  assert.equal(visibleRows().length, 1)
+
+  toggleEffort(true)
+  assert.equal(visibleRows().length, 2)
+  assert.ok(visibleRows().every(row => !row.classList.contains('blend-highlighted')))
+
+  setHighlightIds('other')
+  assert.equal(visibleRows().length, 1)
+  assert.equal(visibleRows()[0].cells[0].textContent, '$2 / $2 (Max)')
+
+  toggleEffort(false)
+  assert.equal(visibleRows().length, 1)
+  assert.equal(visibleRows()[0].cells[0].textContent, '$2 / $2')
+
+  setHighlightIds('')
+  assert.equal(visibleRows().length, 0)
+  toggleOnlyHighlighted(false)
+  assert.equal(visibleRows().length, 2)
+})
+
+test('persists highlighted model IDs across page loads while leaving the filter toggle off', async () => {
+  const storage = new Map<string, string>()
+  const localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storage.set(key, value)
+    }
+  }
+  const page1 = await setup([
+    { id: 'gpt-6-astra', price: 1 },
+    { id: 'other', price: 2 }
+  ], '/providers/example/', { localStorage })
+  page1.setHighlightIds('gpt-6-astra')
+  page1.toggleOnlyHighlighted(true)
+
+  const page2 = await setup([
+    { id: 'gpt-6-astra', price: 1 },
+    { id: 'other', price: 2 }
+  ], '/providers/example/', { localStorage })
+  assert.equal(page2.highlightInput().value, 'gpt-6-astra')
+  assert.equal(Boolean(page2.onlyHighlightedToggle().checked), false)
+  assert.deepEqual(page2.rows.map(row => row.classList.contains('blend-highlighted')), [true, false])
+  assert.equal(page2.visibleRows().length, 2)
+})
+
+test('mounts highlight controls and empty state on model detail pages', async () => {
+  const {
+    section,
+    rows,
+    visibleRows,
+    highlightInput,
+    onlyHighlightedToggle,
+    setHighlightIds,
+    toggleOnlyHighlighted,
+    notifyHiddenChange
+  } = await setup([
+    { id: 'gemini-helium', price: 1, copyValue: 'google/gemini-helium', copySource: 'gemini-helium' },
+    { id: 'vertex/gemini-helium', price: 2, copyValue: 'vertex/google/gemini-helium',
+      copySource: 'google/gemini-helium' },
+    { id: 'bedrock/gemini-helium', price: 3, copyValue: 'bedrock/us.google.gemini-helium',
+      copySource: 'us.google.gemini-helium' }
+  ], '/models/google/gemini-helium/')
+  assert.ok(highlightInput())
+  assert.ok(onlyHighlightedToggle())
+
+  const emptyMessage = () => section.children.find((child: any) => child.classList?.contains('blend-highlight-empty'))
+  assert.equal(emptyMessage().hidden, true)
+
+  setHighlightIds('us.google.gemini-helium')
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [false, false, true])
+
+  toggleOnlyHighlighted(true)
+  assert.equal(visibleRows().length, 1)
+  assert.equal(emptyMessage().hidden, true)
+
+  rows[2].hidden = true
+  notifyHiddenChange(rows[2])
+  assert.equal(emptyMessage().hidden, false)
+
+  rows[2].hidden = false
+  notifyHiddenChange(rows[2])
+  assert.equal(emptyMessage().hidden, true)
+
+  setHighlightIds('nonexistent-model')
+  assert.equal(visibleRows().length, 0)
+  assert.equal(emptyMessage().hidden, false)
+
+  toggleOnlyHighlighted(false)
+  assert.equal(visibleRows().length, 3)
+  assert.equal(emptyMessage().hidden, true)
+})
+
+test('shows effort multi-selectors when By effort is checked and filters effort rows', async () => {
+  const { section, visibleRows, header, column, sortBy, toggleEffort, effortOptions, toggleEffortOption } = await setup(
+    [
+      { id: 'alpha', name: 'Alpha', price: 1,
+        scores: [['Non-reasoning', 10], ['Low', 20], ['Medium', 35], ['Max', 60]] },
+      { id: 'beta', name: 'Beta', price: 2, scores: [[undefined, 40]] },
+      { id: 'gamma', name: 'Gamma', price: 2, scores: [['Reasoning', 45]] }
+    ]
+  )
+  const emptyMessage = () => section.children.find((child: any) => child.classList?.contains('blend-highlight-empty'))
+  const scoreIndex = header('Peak Intelligence').cellIndex
+  const effortScores = () => visibleRows().map(row => row.cells[scoreIndex].textContent)
+  const options = effortOptions()
+  assert.equal(options.hidden, true)
+  assert.deepEqual(
+    options.children.map((label: any) => label.textContent.trim()),
+    ['Other', 'Non-reasoning', 'Low', 'Medium', 'High', 'Xhigh', 'Max']
+  )
+  assert.ok(options.children.every((label: any) => label.children[0].checked))
+
+  toggleEffort(true)
+  assert.equal(options.hidden, false)
+  assert.equal(visibleRows().length, 6)
+
+  sortBy('Score')
+  toggleEffortOption('Non-reasoning', false)
+  toggleEffortOption('Low', false)
+  toggleEffortOption('Other', false)
+  assert.deepEqual(effortScores(), ['35', '60'])
+  assert.deepEqual(column('Score').map(cell => cell.dataset.sort), ['0.667', '1.000'])
+
+  toggleEffortOption('Medium', false)
+  toggleEffortOption('Max', false)
+  assert.equal(visibleRows().length, 0)
+  assert.equal(emptyMessage().hidden, false)
+
+  toggleEffortOption('Max', true)
+  toggleEffortOption('Medium', true)
+  assert.equal(emptyMessage().hidden, true)
+
+  toggleEffortOption('Non-reasoning', true)
+  assert.deepEqual(effortScores(), ['10', '35', '60'])
+
+  toggleEffort(false)
+  assert.equal(options.hidden, true)
+  assert.equal(visibleRows().length, 3)
+
+  toggleEffort(true)
+  assert.equal(options.hidden, false)
+  assert.deepEqual(effortScores(), ['10', '35', '60'])
+})
+
+test('does not add Released or Updated columns on the homepage', async () => {
+  const homepage = await setup(
+    models.map(model => ({ ...model, released: '2026-12-10' })),
+    '/',
+    { time: Date.parse('2026-12-10') }
+  )
+  assert.equal(homepage.header('Released'), undefined)
+  assert.equal(homepage.header('Updated'), undefined)
+  assert.ok(homepage.header('Blend'))
+  assert.ok(homepage.header('Score'))
+  assert.match(homepage.scores()[0].title, /Release 100%/)
+  homepage.toggleEffort(true)
+  assert.equal(homepage.visibleRows().length, 4)
+
+  const provider = await setup(models, '/providers/example/')
+  assert.ok(provider.header('Released'))
+  assert.ok(provider.header('Updated'))
 })

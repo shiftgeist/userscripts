@@ -26,6 +26,7 @@
   const feedBase = 'https://raw.githubusercontent.com/lamp23333/arena-ai-leaderboards/refs/heads/main/'
   const costFeed = 'https://raw.githubusercontent.com/garo-pro/aa-leaderboards/refs/heads/main/internal/llms.json'
   const scoreCacheKey = 'blend-model-pricing:scores-boards'
+  const highlightModelsKey = 'blend-model-pricing:highlighted-models'
   const scoreCacheVersion = typeof GM_info === 'undefined' ? null : GM_info.script.version
   const scoreRefreshInterval = 24 * 60 * 60 * 1000
   const priceCapStep = 5
@@ -203,6 +204,42 @@
     return scoreMatchSlug(slug)?.replace(/[^a-z0-9]/g, '')
   }
 
+  function normalizeHighlightId(id) {
+    const normalized = id?.trim().toLowerCase().replace(/[._]/g, '-')
+    if (!normalized) return ''
+    const slash = normalized.lastIndexOf('/')
+    return slash === -1
+      ? scoreMatchSlug(normalized)
+      : `${normalized.slice(0, slash + 1)}${scoreMatchSlug(normalized.slice(slash + 1))}`
+  }
+
+  function matchesModelToken(candidates, token) {
+    const hasSlash = token.includes('/')
+    return candidates.some(candidate => {
+      const normalized = normalizeHighlightId(candidate)
+      return normalized === token || (!hasSlash && normalized.split('/').at(-1) === token)
+    })
+  }
+
+  function setClass(element, className, enabled) {
+    if (enabled === element.classList.contains(className)) return
+    element.classList[enabled ? 'add' : 'remove'](className)
+  }
+
+  function readHighlightModels() {
+    try {
+      return window.localStorage.getItem(highlightModelsKey) ?? ''
+    } catch {
+      return ''
+    }
+  }
+
+  function saveHighlightModels(value) {
+    try {
+      window.localStorage.setItem(highlightModelsKey, value)
+    } catch {}
+  }
+
   function parseVersionedSlug(slug) {
     const match = /^(.+?)-(\d+(?:-\d+)*)(?:-(.+))?$/.exec(slug ?? '')
     if (!match) return null
@@ -347,8 +384,7 @@
     const arena = arenaLookup(slug)
     const blended = entry && Number.isFinite(arena?.index) ? (average + arena.index) / 2 : entry ? average : NaN
     return { value, title, text, fallback, matchedSlug: entry?.slug, average: entry ? average : '', averageText,
-      averageCoverage, entries,
-      tps: entry?.tps, benchmarkCost: entry?.benchmarkCost, arena: arena?.score, blended }
+      averageCoverage, entries, tps: entry?.tps, benchmarkCost: entry?.benchmarkCost, arena: arena?.score, blended }
   }
 
   async function loadScores(showScores) {
@@ -461,24 +497,29 @@
     const button = createElement('button', { type: 'button', className: 'sort-button' }, ['Blend', indicator])
     blendTh.append(button)
     priceCellTh.after(blendTh)
-    const releasedTh = createElement('th', { scope: 'col', className: 'sortable' })
-    const releasedIndicator = createElement('span', { className: 'sort-indicator' })
-    releasedIndicator.setAttribute('aria-hidden', 'true')
-    releasedTh.append(createElement('button', { type: 'button', className: 'sort-button' }, [
-      'Released',
-      releasedIndicator
-    ]))
+    const showDateCols = window.location.pathname !== '/'
+    const releasedTh = showDateCols ? createElement('th', { scope: 'col', className: 'sortable' }) : null
     const lastOriginalHeader = thCells.at(-1)
     const releaseAnchor = lastOriginalHeader === priceCellTh ? blendTh : lastOriginalHeader
-    releaseAnchor.after(releasedTh)
-    const updatedTh = createElement('th', { scope: 'col', className: 'sortable' })
-    const updatedIndicator = createElement('span', { className: 'sort-indicator' })
-    updatedIndicator.setAttribute('aria-hidden', 'true')
-    updatedTh.append(createElement('button', { type: 'button', className: 'sort-button' }, [
-      'Updated',
-      updatedIndicator
-    ]))
-    releasedTh.after(updatedTh)
+    if (releasedTh) {
+      const releasedIndicator = createElement('span', { className: 'sort-indicator' })
+      releasedIndicator.setAttribute('aria-hidden', 'true')
+      releasedTh.append(createElement('button', { type: 'button', className: 'sort-button' }, [
+        'Released',
+        releasedIndicator
+      ]))
+      releaseAnchor.after(releasedTh)
+    }
+    const updatedTh = showDateCols ? createElement('th', { scope: 'col', className: 'sortable' }) : null
+    if (updatedTh) {
+      const updatedIndicator = createElement('span', { className: 'sort-indicator' })
+      updatedIndicator.setAttribute('aria-hidden', 'true')
+      updatedTh.append(createElement('button', { type: 'button', className: 'sort-button' }, [
+        'Updated',
+        updatedIndicator
+      ]))
+      releasedTh.after(updatedTh)
+    }
     const scoreTh = detailSlug ? null : createElement('th', { scope: 'col', className: 'sortable' })
     if (scoreTh) {
       scoreTh.dataset.type = 'number'
@@ -500,7 +541,7 @@
         'Intelligence',
         indicator
       ]))
-      updatedTh.after(averageTh)
+      ;(updatedTh ?? releaseAnchor).after(averageTh)
       averageTh.after(scoreTh)
     }
     const perDollarTh = averageTh && createElement('th', { scope: 'col', className: 'sortable' })
@@ -547,7 +588,7 @@
       className: 'sort-button',
       title: 'Weighted intelligence, price, and recency. ◆ marks the Pareto frontier.'
     }, ['Score', combinedScoreIndicator]))
-    const lastHeader = benchmarkMetrics.at(-1)?.header ?? releasedTh
+    const lastHeader = benchmarkMetrics.at(-1)?.header ?? updatedTh ?? releaseAnchor
     lastHeader.after(combinedScoreTh)
 
     function sortRows(header, direction) {
@@ -575,8 +616,7 @@
     const sortableHeaders = [
       blendTh,
       ...thCells.slice(thCells.indexOf(priceCellTh) + 1),
-      releasedTh,
-      updatedTh,
+      ...(releasedTh ? [releasedTh, updatedTh] : []),
       ...(scoreTh ? [averageTh, scoreTh, perDollarTh] : []),
       ...benchmarkMetrics.map(({ header }) => header),
       combinedScoreTh
@@ -605,7 +645,7 @@
       }, true)
     })
 
-    setSortDirection(updatedTh, 'descending')
+    if (updatedTh) setSortDirection(updatedTh, 'descending')
     const priceCells = $$(`tbody > tr > td:nth-child(${thCells.indexOf(priceCellTh) + 1})`, table)
     log('priceCells', priceCells)
 
@@ -638,10 +678,26 @@
       cell.after(blendTd)
     })
 
+    function readRowIds(row, canonicalId) {
+      const copyValue = $('[data-copy-value]', row)?.dataset.copyValue?.trim()
+      const copySource = $('.copy-source', row)?.textContent.trim()
+      const providerModel = copySource || copyValue?.replace(/^[^/]+\//, '')
+      const modelLink = $('a[href^="/models/"]', row)?.getAttribute('href')
+      const linkedModel = modelLink?.replace(/^\/models\//, '').replace(/\/$/, '')
+      const canonical = linkedModel ?? canonicalId
+      return {
+        direct: [copyValue, providerModel, ...(providerModel ? [] : [canonical])].filter(Boolean),
+        fallback: [linkedModel, canonicalId].filter(Boolean)
+      }
+    }
+
+    const isVisibleRow = row =>
+      !row.hidden
+      && !row.classList.contains('blend-effort-source')
+      && !row.classList.contains('blend-highlight-hidden')
+
     function highlightAdjacentRows() {
-      const rows = [...table.tBodies[0].rows].filter(row =>
-        !row.hidden && !row.classList.contains('blend-effort-source')
-      )
+      const rows = [...table.tBodies[0].rows].filter(isVisibleRow)
       highlightAdjacentMatches(rows.map(row => displayedPrices.get(row.cells[blendTh.cellIndex])), tieHues)
       if (displayedModelNames.size) {
         highlightAdjacentMatches(rows.map(row => displayedModelNames.get(row)), modelNameHues)
@@ -666,11 +722,16 @@
     const releaseCells = $$('tbody > tr', table)
       .filter(row => !row.classList.contains('empty-row'))
       .map(row => {
-        const cell = createElement('td', { textContent: '-' })
-        cell.dataset.sort = ''
-        const updatedCell = createElement('td', { textContent: '-' })
-        updatedCell.dataset.sort = ''
-        row.append(cell, updatedCell)
+        const cell = releasedTh ? createElement('td', { textContent: '-' }) : null
+        if (cell) {
+          cell.dataset.sort = ''
+          row.append(cell)
+        }
+        const updatedCell = updatedTh ? createElement('td', { textContent: '-' }) : null
+        if (updatedCell) {
+          updatedCell.dataset.sort = ''
+          row.append(updatedCell)
+        }
         const scoreCell = scoreTh ? createElement('td', { textContent: '-', className: 'numeric' }) : null
         const averageCell = averageTh ? createElement('td', { textContent: '-', className: 'numeric' }) : null
         const perDollarCell = perDollarTh ? createElement('td', { textContent: '-', className: 'numeric' }) : null
@@ -686,20 +747,85 @@
         const combinedScoreCell = createElement('td', { textContent: '-', className: 'numeric' })
         combinedScoreCell.dataset.sort = ''
         row.append(combinedScoreCell)
-        return { row, cell, updatedCell, scoreCell, averageCell, perDollarCell, combinedScoreCell,
-          intelligenceScore: null, slug: null }
+        return { row, cell, updatedCell, releaseDate: '', scoreCell, averageCell, perDollarCell, combinedScoreCell,
+          intelligenceScore: null, slug: null, ids: readRowIds(row) }
       })
     $$('.empty-row > td[colspan]', table).forEach(cell =>
       cell.colSpan += sortableHeaders.filter(header => !thCells.includes(header)).length
     )
 
     const defaultWeights = [0.5, 1, 0, 0.1]
-    const controls = scoreTh
-      && ($('dl.fact-grid') ?? createElement('dl', { className: 'fact-grid blend-score-controls' }))
+    const factGrid = $('dl.fact-grid') ?? createElement('dl', { className: 'fact-grid blend-score-controls' })
+    const controls = scoreTh && factGrid
     const sliders = []
     const priceCapControl = {}
     const effortToggle = createElement('input', { type: 'checkbox' })
+    const highlightInput = createElement('input', {
+      id: 'blend-highlight-models',
+      type: 'text',
+      className: 'blend-highlight-input mono',
+      placeholder: 'gpt-6-astra, claude-fable-5.1',
+      autocomplete: 'off',
+      spellcheck: false,
+      ariaLabel: 'Comma-separated model IDs to highlight',
+      value: readHighlightModels()
+    })
+    const onlyHighlightedToggle = createElement('input', {
+      id: 'blend-only-highlighted',
+      type: 'checkbox'
+    })
+    const emptyMessage = createElement('p', {
+      className: 'empty-message blend-highlight-empty',
+      textContent: 'No highlighted models in this table.',
+      hidden: true
+    })
+    const effortCheckboxes = new Map()
     let effortRows = []
+
+    function updateEmptyMessage() {
+      const activeEntries = effortToggle.checked ? effortRows : releaseCells
+      const hasVisibleRows = activeEntries.some(({ row }) => isVisibleRow(row))
+      const showHighlightEmpty = onlyHighlightedToggle.checked && !hasVisibleRows
+      const showEffortEmpty = !onlyHighlightedToggle.checked && effortToggle.checked && !hasVisibleRows
+        && releaseCells.some(({ row }) => !row.hidden)
+      emptyMessage.hidden = !showHighlightEmpty && !showEffortEmpty
+      if (!emptyMessage.hidden) {
+        emptyMessage.textContent = showHighlightEmpty
+          ? 'No highlighted models in this table.'
+          : 'No models match the selected effort filters.'
+      }
+    }
+
+    function applyRowHighlights() {
+      const tokens = highlightInput.value.split(',').map(normalizeHighlightId).filter(Boolean)
+      const highlighted = new Set()
+      for (const token of tokens) {
+        let matched = false
+        for (const entry of releaseCells) {
+          if (matchesModelToken(entry.ids.direct, token)) {
+            highlighted.add(entry)
+            matched = true
+          }
+        }
+        if (matched) continue
+        for (const entry of releaseCells) {
+          if (matchesModelToken(entry.ids.fallback, token)) highlighted.add(entry)
+        }
+      }
+      const onlyHighlighted = onlyHighlightedToggle.checked
+      for (const entry of releaseCells) {
+        const isHighlighted = highlighted.has(entry)
+        setClass(entry.row, 'blend-highlighted', isHighlighted && !onlyHighlighted)
+        setClass(entry.row, 'blend-highlight-hidden', onlyHighlighted && !isHighlighted)
+      }
+      for (const entry of effortRows) {
+        const isHighlighted = highlighted.has(entry.source)
+        setClass(entry.row, 'blend-highlighted', isHighlighted && !onlyHighlighted)
+        setClass(entry.row, 'blend-highlight-hidden', onlyHighlighted && !isHighlighted)
+      }
+      updateEmptyMessage()
+      highlightAdjacentRows()
+    }
 
     function updateScoreRanking() {
       setSortDirection(combinedScoreTh, 'descending')
@@ -760,9 +886,23 @@
       )
     }
     if (controls) {
+      const effortFilters = ['Other', ...intelligenceEfforts.filter(effort => effort !== 'Reasoning')]
+      const effortOptions = createElement(
+        'div',
+        { className: 'blend-effort-options', hidden: true },
+        effortFilters.map(effort => {
+          const checkbox = createElement('input', { type: 'checkbox', checked: true })
+          checkbox.dataset.effort = effort
+          effortCheckboxes.set(effort, checkbox)
+          return createElement('label', {}, [checkbox, ` ${effort}`])
+        })
+      )
       controls.append(createElement('div', {}, [
         createElement('dt', { textContent: 'Model rows' }),
-        createElement('dd', {}, [createElement('label', {}, [effortToggle, ' By effort'])])
+        createElement('dd', { className: 'blend-model-rows' }, [
+          createElement('label', {}, [effortToggle, ' By effort']),
+          effortOptions
+        ])
       ]))
       for (const [label, value] of removedFacts) {
         controls.append(createElement('div', {}, [
@@ -775,7 +915,7 @@
       const copyButton = createElement('button', { type: 'button', textContent: 'Copy', className: 'blend-copy' })
       copyButton.addEventListener('click', () => {
         const incompleteRows = $$('tbody > tr', table).filter(row =>
-          !row.hidden && !row.classList.contains('blend-effort-source')
+          isVisibleRow(row)
           && addedHeaders.some(header => row.cells[header.cellIndex]?.textContent.trim() === '-')
         )
         const headers = $$('thead > tr > th', table)
@@ -809,24 +949,95 @@
         createElement('dt', { textContent: 'Incomplete rows' }),
         createElement('dd', {}, [copyButton])
       ]))
-      if (!controls.isConnected) table.parentElement.before(controls)
-      effortToggle.addEventListener('change', () => {
+      const updateEffortRows = () => {
+        effortOptions.hidden = !effortToggle.checked
         renderEffortRows()
         showCombinedScores()
         const sortedHeader = [...thCells, ...sortableHeaders].find(header => header.hasAttribute('aria-sort'))
         if (sortedHeader && sortedHeader !== combinedScoreTh) {
           sortRows(sortedHeader, sortedHeader.getAttribute('aria-sort'))
         }
-      })
+      }
+      effortToggle.addEventListener('change', updateEffortRows)
+      for (const checkbox of effortCheckboxes.values()) checkbox.addEventListener('change', updateEffortRows)
       document.head.append(
-        createElement('style', { textContent: '.blend-effort-source { display: none !important; }' })
+        createElement('style', { textContent: `.blend-effort-source { display: none !important; }
+.blend-model-rows {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+}
+.blend-effort-options:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .625rem;
+}
+.blend-effort-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  white-space: nowrap;
+}` })
       )
-      const visibilityObserver = new MutationObserver(() => {
-        for (const { row, sourceRow } of effortRows) row.hidden = sourceRow.hidden
-        highlightAdjacentRows()
-      })
-      for (const { row } of releaseCells) visibilityObserver.observe(row, { attributeFilter: ['hidden'] })
     }
+    const visibilityObserver = new MutationObserver(() => {
+      for (const { row, sourceRow } of effortRows) row.hidden = sourceRow.hidden
+      updateEmptyMessage()
+      highlightAdjacentRows()
+    })
+    for (const { row } of releaseCells) visibilityObserver.observe(row, { attributeFilter: ['hidden'] })
+    factGrid.append(createElement('div', {}, [
+      createElement('dt', { textContent: 'Highlight/Filter models' }),
+      createElement('dd', { className: 'blend-highlight-controls' }, [
+        highlightInput,
+        createElement('label', {}, [onlyHighlightedToggle, ' Only highlighted'])
+      ])
+    ]))
+    if (!factGrid.isConnected) table.parentElement?.before(factGrid)
+    table.parentElement?.after(emptyMessage)
+    document.head.append(
+      createElement('style', { textContent: `.blend-highlight-controls {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+}
+.blend-highlight-input {
+  width: 100%;
+  min-width: 0;
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: .25rem;
+  padding: .25rem .375rem;
+  font-size: .8125rem;
+  line-height: 1.25;
+}
+.blend-highlight-input:focus {
+  border-color: var(--color-brand);
+  outline: none;
+}
+.blend-highlight-input::placeholder { color: var(--color-text-tertiary); }
+.blend-highlight-hidden { display: none !important; }
+.blend-highlight-empty:not([hidden]) {
+  display: block;
+  padding: .875rem .75rem 1rem;
+}
+table tbody tr.blend-highlighted > th,
+table tbody tr.blend-highlighted > td {
+  background-color: color-mix(in srgb, var(--color-brand) 14%, var(--color-background));
+}
+table tbody tr.blend-highlighted:hover > th,
+table tbody tr.blend-highlighted:hover > td {
+  background-color: color-mix(in srgb, var(--color-brand) 22%, var(--color-background));
+}
+table tbody tr.blend-highlighted > :first-child { box-shadow: inset 3px 0 0 var(--color-brand); }` })
+    )
+    highlightInput.addEventListener('input', () => {
+      saveHighlightModels(highlightInput.value)
+      applyRowHighlights()
+    })
+    onlyHighlightedToggle.addEventListener('change', applyRowHighlights)
+    applyRowHighlights()
 
     function showIntelligence({ row, scoreCell, perDollarCell, intelligenceScore }) {
       scoreCell.textContent = intelligenceScore.text
@@ -866,11 +1077,14 @@
       scoreButton.title = byEffort
         ? 'Measured Artificial Analysis Intelligence Index for this effort'
         : intelligenceTitle
-      for (const { row: sourceRow, intelligenceScore, slug } of releaseCells) {
+      for (const source of releaseCells) {
+        const { row: sourceRow, intelligenceScore, slug } = source
         sourceRow.cells[averageTh.cellIndex].hidden = byEffort
         sourceRow.classList.remove('blend-effort-source')
         if (!byEffort) continue
         for (const entry of intelligenceScore?.entries ?? []) {
+          const filterKey = effortCheckboxes.has(entry.effort) ? entry.effort : 'Other'
+          if (effortCheckboxes.get(filterKey)?.checked === false) continue
           const row = sourceRow.cloneNode(true)
           const effort = entry.effort ?? 'Effort not specified'
           const modelName = $('a[href^="/models/"]', row) ?? row.cells[0].firstElementChild ?? row.cells[0]
@@ -890,7 +1104,9 @@
           const effortRow = {
             row,
             sourceRow,
-            cell: row.cells[releasedTh.cellIndex],
+            source,
+            cell: releasedTh ? row.cells[releasedTh.cellIndex] : null,
+            releaseDate: source.releaseDate,
             scoreCell: row.cells[scoreTh.cellIndex],
             perDollarCell: row.cells[perDollarTh.cellIndex],
             combinedScoreCell: row.cells[combinedScoreTh.cellIndex],
@@ -902,7 +1118,7 @@
         }
         sourceRow.classList.add('blend-effort-source')
       }
-      highlightAdjacentRows()
+      applyRowHighlights()
     }
 
     function showCombinedScores() {
@@ -937,7 +1153,7 @@
           ? `Max blend price ($${priceCap.toFixed(2)})`
           : 'Max blend price (none)'
       }
-      const inputs = activeRows.flatMap(({ row, cell, intelligenceScore, combinedScoreCell }) => {
+      const inputs = activeRows.flatMap(({ row, cell, releaseDate, intelligenceScore, combinedScoreCell }) => {
         const price = Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN)
         const quality = Number((effortToggle.checked ? intelligenceScore?.value : intelligenceScore?.average) || NaN)
         const aboveCap = price > priceCap
@@ -947,7 +1163,13 @@
           combinedScoreCell.dataset.sort = ''
           return []
         }
-        return [{ price, quality, releasedAt: Date.parse(cell.dataset.sort), intelligenceScore, combinedScoreCell }]
+        return [{
+          price,
+          quality,
+          releasedAt: Date.parse(releaseDate || cell?.dataset.sort),
+          intelligenceScore,
+          combinedScoreCell
+        }]
       })
 
       if (inputs.length) {
@@ -1052,20 +1274,28 @@
             }
           })
         })
-        return releaseCells.map(releaseRow => {
+        const rowsWithMetadata = releaseCells.map(releaseRow => {
           const { row, cell, updatedCell } = releaseRow
           const providerModel = $('[data-copy-value]', row)?.dataset.copyValue
           const modelLink = $('a[href^="/models/"]', row)?.getAttribute('href')
           const linkedModel = modelLink?.replace(/^\/models\//, '').replace(/\/$/, '')
+          const canonicalId = canonicalIds.get(providerModel) ?? linkedModel ?? (detailSlug ? undefined : providerModel)
+          releaseRow.ids = readRowIds(row, canonicalId)
           const date = dates.get(providerModel) ?? dates.get(linkedModel)
-          cell.textContent = date || '-'
-          cell.dataset.sort = date || ''
+          releaseRow.releaseDate = date || ''
+          if (cell) {
+            cell.textContent = date || '-'
+            cell.dataset.sort = date || ''
+          }
           const updated = updates.get(providerModel) ?? updates.get(linkedModel)
-          updatedCell.textContent = updated || '-'
-          updatedCell.dataset.sort = updated || ''
-          return { releaseRow, name: names.get(providerModel) ?? names.get(linkedModel),
-            canonicalId: canonicalIds.get(providerModel) ?? linkedModel ?? (detailSlug ? undefined : providerModel) }
+          if (updatedCell) {
+            updatedCell.textContent = updated || '-'
+            updatedCell.dataset.sort = updated || ''
+          }
+          return { releaseRow, name: names.get(providerModel) ?? names.get(linkedModel), canonicalId }
         })
+        applyRowHighlights()
+        return rowsWithMetadata
       })
       .catch(error => {
         console.warn('[Blend] Could not load model metadata:', error)
