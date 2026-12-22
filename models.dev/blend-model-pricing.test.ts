@@ -726,7 +726,21 @@ test('highlights rows matching comma-separated model IDs inside the new fact cel
   assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [false, false, false])
 })
 
-test('highlights canonical links on non-provider pages and Bedrock/OpenRouter variants', async () => {
+test('wildcard in highlighted model IDs matches zero or more characters', async () => {
+  const { rows, setHighlightIds } = await setup([
+    { id: 'mistral-5', price: 1 },
+    { id: 'mistral-5-flash', price: 2 },
+    { id: 'mistral-5-nano', price: 3 },
+    { id: 'mistral-6', price: 4 }
+  ])
+
+  setHighlightIds('mistral-5*')
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [true, true, true, false])
+
+  setHighlightIds('mistral-*-nano')
+  assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [false, false, true, false])
+})
+
   const { rows: homeRows, setHighlightIds: setHomeIds } = await setup([
     { id: 'gpt-6-astra', price: 1, copyValue: null, href: '/models/openai/gpt-6-astra' },
     { id: 'claude-fable-5-1', price: 2, copyValue: null, href: '/models/anthropic/claude-fable-5-1' },

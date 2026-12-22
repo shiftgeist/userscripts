@@ -2,7 +2,7 @@
 // @name        models.dev Blend Model Pricing
 // @namespace   shiftgeist
 // @icon        https://www.google.com/s2/favicons?sz=64&domain=models.dev
-// @version     0.0.11
+// @version     0.0.12
 //
 // @match       https://models.dev/*
 // @grant       none
@@ -217,9 +217,12 @@
 
   function matchesModelToken(candidates, token) {
     const hasSlash = token.includes('/')
+    const pattern = new RegExp(
+      `^${token.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`
+    )
     return candidates.some(candidate => {
       const normalized = normalizeHighlightId(candidate)
-      return normalized === token || (!hasSlash && normalized.split('/').at(-1) === token)
+      return pattern.test(normalized) || (!hasSlash && pattern.test(normalized.split('/').at(-1)))
     })
   }
 
