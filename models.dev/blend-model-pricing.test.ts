@@ -741,6 +741,20 @@ test('wildcard in highlighted model IDs matches zero or more characters', async 
   assert.deepEqual(rows.map(row => row.classList.contains('blend-highlighted')), [false, false, true, false])
 })
 
+test('incomplete rows control is only shown in debug mode', async () => {
+  const isIncompleteCell = (cell: any) => cell.children[0]?.textContent === 'Incomplete rows'
+  const models = [{ id: 'gpt-6-astra', name: 'GPT-6 Astra', price: 1 }]
+
+  const { grid } = await setup(models)
+  assert.equal(grid.children.find(isIncompleteCell), undefined)
+
+  const debug = await setup(models, '/providers/example/', {
+    localStorage: { getItem: key => key === 'debug' ? 'true' : null, setItem() {} }
+  })
+  assert.ok(debug.grid.children.find(isIncompleteCell))
+})
+
+test('highlights canonical links on non-provider pages and Bedrock/OpenRouter variants', async () => {
   const { rows: homeRows, setHighlightIds: setHomeIds } = await setup([
     { id: 'gpt-6-astra', price: 1, copyValue: null, href: '/models/openai/gpt-6-astra' },
     { id: 'claude-fable-5-1', price: 2, copyValue: null, href: '/models/anthropic/claude-fable-5-1' },

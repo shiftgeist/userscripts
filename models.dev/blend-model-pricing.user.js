@@ -985,10 +985,12 @@
 }
 .blend-copy:active { color: var(--color-text-secondary); }` })
       )
-      controls.append(createElement('div', {}, [
-        createElement('dt', { textContent: 'Incomplete rows' }),
-        createElement('dd', {}, [copyButton])
-      ]))
+      if (debug) {
+        controls.append(createElement('div', {}, [
+          createElement('dt', { textContent: 'Incomplete rows' }),
+          createElement('dd', {}, [copyButton])
+        ]))
+      }
       const updateEffortRows = () => {
         effortOptions.hidden = !effortToggle.checked
         renderEffortRows()

@@ -1,0 +1,22 @@
+{
+  "conventionalCommits.scopes": [
+    "amazon",
+    "ampido",
+    "azure",
+    "deepl",
+    "deps",
+    "devtools",
+    "dribbble",
+    "fddb",
+    "geizhals",
+    "github",
+    "jira",
+    "koeln-bonn-airport",
+    "models.dev",
+    "price-list",
+    "redirector",
+    "template",
+    "whatsapp",
+    "youtube"
+  ]
+}
