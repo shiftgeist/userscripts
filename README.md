@@ -6,175 +6,113 @@
 
 <!-- SCRIPTS:START -->
 
-### DOM Tools: Slim HTML Copier
-
-> Pick an element and copy a slimmed-down, agent-friendly HTML snapshot to clipboard
-
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/_devtools/copy-slim-html-selector.user.js
-```
-
-<small>[_devtools/copy-slim-html-selector.user.js](_devtools/copy-slim-html-selector.user.js)</small>
-
 ### Amazon.de — Bestseller by default
 
 > Select Bestseller when Amazon.de defaults to Empfohlen. Keep manual sort choices.
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/amazon.de/sort-popular.user.js
-```
-
-<small>[amazon.de/sort-popular.user.js](amazon.de/sort-popular.user.js)</small>
+Install: [amazon.de/sort-popular.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/amazon.de/sort-popular.user.js)
 
 ### Ampido Sorting
 
 > Adds sorting (distance, rating, reviews, price) to Ampido parking search results
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/ampido.com/sort.user.js
-```
-
-<small>[ampido.com/sort.user.js](ampido.com/sort.user.js)</small>
-
-### Jira Ticket → Markdown
-
-> Copies the open Jira ticket as Markdown, its issue key, or a git branch name
-
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/atlassian.net/jira-ticket.user.js
-```
-
-<small>[atlassian.net/jira-ticket.user.js](atlassian.net/jira-ticket.user.js)</small>
+Install: [ampido.com/sort.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/ampido.com/sort.user.js)
 
 ### Azure DevOps Repository Commit History Utils
 
 > Adds a button to copy the commit hash on Azure DevOps repository commit history pages
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/azure/repo-commit-utils.user.js
-```
+Install: [azure/devops-commits-utils.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/azure/devops-commits-utils.user.js)
 
-<small>[azure/repo-commit-utils.user.js](azure/repo-commit-utils.user.js)</small>
+### Blend Model Pricing
 
-### DeepL: Text Chunker
+> Show blended token prices, model release dates, and Artificial Analysis Intelligence Index scores
 
-> Chunk long text, step through chunks, copy all translations
-
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/deepl.com/text-chunker.user.js
-```
-
-<small>[deepl.com/text-chunker.user.js](deepl.com/text-chunker.user.js)</small>
-
-### Dribbble: Sort by Likes
-
-> Sorts Dribbble search results by like count, descending
-
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/dribbble.com/sort-by-like-count.user.js
-```
-
-<small>[dribbble.com/sort-by-like-count.user.js](dribbble.com/sort-by-like-count.user.js)</small>
-
-### Copy food specs
-
-> Shows button to copy specs of food with tab seperation
-
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/fddb.info/copy-food-specs.user.js
-```
-
-<small>[fddb.info/copy-food-specs.user.js](fddb.info/copy-food-specs.user.js)</small>
-
-### Geizhals: Sort by reliable rating
-
-> Sort Geizhals result cards by rating confidence and review count.
-
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/geizhals.de/sort-by-reliable-combined.user.js
-```
-
-<small>[geizhals.de/sort-by-reliable-combined.user.js](geizhals.de/sort-by-reliable-combined.user.js)</small>
+Install: [models.dev/blend-model-pricing.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/models.dev/blend-model-pricing.user.js)
 
 ### CGN Airport Busiest Flight Window Analyzer
 
 > Analyzes flight data from Cologne Bonn Airport (CGN) to find the busiest time windows for plane spotting, based on user-specified date and time range and maximum window duration.
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/koeln-bonn-airport.de/arrival-departure-bussy-flight-window.user.js
-```
+Install: [koeln-bonn-airport.de/arrival-departure-bussy-flight-window.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/koeln-bonn-airport.de/arrival-departure-bussy-flight-window.user.js)
 
-<small>[koeln-bonn-airport.de/arrival-departure-bussy-flight-window.user.js](koeln-bonn-airport.de/arrival-departure-bussy-flight-window.user.js)</small>
+### Copy food specs
 
-### Blend Model Pricing
+> Shows button to copy specs of food with tab seperation
 
-> Show the combined pricing of input and output tokens per 1m
+Install: [fddb.info/copy-food-specs.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/fddb.info/copy-food-specs.user.js)
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/models.dev/blend-model-pricing.user.js
-```
+### DeepL: Text Chunker
 
-<small>[models.dev/blend-model-pricing.user.js](models.dev/blend-model-pricing.user.js)</small>
+> Chunk long text, step through chunks, copy all translations
 
-### Redirector
+Install: [deepl.com/text-chunker.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/deepl.com/text-chunker.user.js)
 
-> Redirect pages with a configurable list of URLs.
+### DOM Tools: Slim HTML Copier
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/multi/redirector.user.js
-```
+> Pick an element and copy a slimmed-down, agent-friendly HTML snapshot to clipboard
 
-<small>[multi/redirector.user.js](multi/redirector.user.js)</small>
+Install: [_devtools/copy-slim-html-selector.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/_devtools/copy-slim-html-selector.user.js)
 
-### YouTube: Keep Controls Visible on Pause
+### Dribbble: Sort by Likes
 
-> ${DESCRIPTION}
+> Sorts Dribbble search results by like count, descending
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/youtube.com/controls-visible-on-pause.user.js
-```
+Install: [dribbble.com/sort-by-like-count.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/dribbble.com/sort-by-like-count.user.js)
 
-<small>[youtube.com/controls-visible-on-pause.user.js](youtube.com/controls-visible-on-pause.user.js)</small>
+### Geizhals: Copy as CSV
+
+> Copy product specifications in category-specific column order.
+
+Install: [geizhals.de/copy-as-csv.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/geizhals.de/copy-as-csv.user.js)
+
+### Geizhals: Sort by reliable rating
+
+> Sort Geizhals result cards by rating confidence and review count.
+
+Install: [geizhals.de/sort-by-reliable-combined.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/geizhals.de/sort-by-reliable-combined.user.js)
 
 ### GitHub: Undiscovered Trending
 
 > Hide starred repos in trending and remove slob
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/github.com/undiscovered-trending/script.user.js
-```
+Install: [github.com/undiscovered-trending/script.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/github.com/undiscovered-trending/script.user.js)
 
-<small>[github.com/undiscovered-trending/script.user.js](github.com/undiscovered-trending/script.user.js)</small>
+### Jira Ticket → Markdown
+
+> Copies the open Jira ticket as Markdown, its issue key, or a git branch name
+
+Install: [atlassian.net/jira-ticket.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/atlassian.net/jira-ticket.user.js)
 
 ### Price List (avg, med, min, max)
 
 > Collect prices on supported listing pages, show stats, copy to clipboard
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/multi/price-list/script.user.js
-```
+Install: [multi/price-list/script.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/multi/price-list/script.user.js)
 
-<small>[multi/price-list/script.user.js](multi/price-list/script.user.js)</small>
+### Redirector
 
-### WhatsApp: Chat Text and Image URL Exporter
+> Redirect pages with a configurable list of URLs.
 
-> Read the open WhatsApp Web chat while you scroll, cache it and export it as JSON.
-
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/web.whatsapp.com/export/script.user.js
-```
-
-<small>[web.whatsapp.com/export/script.user.js](web.whatsapp.com/export/script.user.js)</small>
+Install: [multi/redirector.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/multi/redirector.user.js)
 
 ### Watch later: Better remove watched
 
 > Delete videos that you watch at customizable percent
 
-```
-https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/youtube.com/better-remove-watched/script.user.js
-```
+Install: [youtube.com/better-remove-watched/script.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/youtube.com/better-remove-watched/script.user.js)
 
-<small>[youtube.com/better-remove-watched/script.user.js](youtube.com/better-remove-watched/script.user.js)</small>
+### WhatsApp: Chat Text and Image URL Exporter
+
+> Read the open WhatsApp Web chat while you scroll, cache it and export it as JSON.
+
+Install: [web.whatsapp.com/export/script.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/web.whatsapp.com/export/script.user.js)
+
+### YouTube: Keep Controls Visible on Pause
+
+> ${DESCRIPTION}
+
+Install: [youtube.com/controls-visible-on-pause.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/youtube.com/controls-visible-on-pause.user.js)
 
 <!-- SCRIPTS:END -->
 

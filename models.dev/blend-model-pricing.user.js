@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name        Blend Model Pricing
+// @name        models.dev Blend Model Pricing
 // @namespace   shiftgeist
 // @icon        https://www.google.com/s2/favicons?sz=64&domain=models.dev
-// @version     0.0.10
+// @version     0.0.11
 //
 // @match       https://models.dev/*
 // @grant       none
@@ -23,10 +23,12 @@
   const debug = window.localStorage.getItem('debug') === 'true'
   const $ = (selector, parent = document) => parent.querySelector(selector)
   const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
-  const feedBase = 'https://raw.githubusercontent.com/lamp23333/arena-ai-leaderboards/refs/heads/main/'
+  const feedBase = 'https://raw.githubusercontent.com/lamp23333/arena-ai-leaderboards/refs/heads/data/'
   const costFeed = 'https://raw.githubusercontent.com/garo-pro/aa-leaderboards/refs/heads/main/internal/llms.json'
   const scoreCacheKey = 'blend-model-pricing:scores-boards'
   const highlightModelsKey = 'blend-model-pricing:highlighted-models'
+  const stickyModelColumnKey = 'blend-model-pricing:sticky-model-column'
+  const selectedEffortsKey = 'blend-model-pricing:selected-efforts'
   const scoreCacheVersion = typeof GM_info === 'undefined' ? null : GM_info.script.version
   const scoreRefreshInterval = 24 * 60 * 60 * 1000
   const priceCapStep = 5
@@ -163,13 +165,13 @@
         if (!response.ok) throw new Error(`Score feed ${url} returned HTTP ${response.status}`)
         return response.json()
       }
-      const latestDate = async path => (await fetchJson(`${feedBase}${path}/latest.json`)).date
+      const latest = path => fetchJson(`${feedBase}${path}/latest.json`)
       const arenaBoards = { arena: 'webdev', textArena: 'text', agentArena: 'agent-capability' }
-      const [aaDate, arenaDate] = await Promise.all([latestDate('data-aa'), latestDate('data')])
+      const [{ date: aaDate }, { path: arenaPath }] = await Promise.all([latest('data-aa'), latest('data')])
       const [{ models: aaModels }, { models: costModels }, ...arenaResponses] = await Promise.all([
         fetchJson(`${feedBase}data-aa/${aaDate}.json`),
         fetchJson(costFeed),
-        ...Object.values(arenaBoards).map(board => fetchJson(`${feedBase}data/${arenaDate}/${board}.json`))
+        ...Object.values(arenaBoards).map(board => fetchJson(`${feedBase}data/${arenaPath}/${board}.json`))
       ])
       if (!Array.isArray(aaModels) || !aaModels.length) throw new Error('Invalid score feed')
       const costs = new Map(costModels.map(({ name, intelligence_index_cost, creator }) => [name, [
@@ -226,6 +228,20 @@
     element.classList[enabled ? 'add' : 'remove'](className)
   }
 
+  function readStickyModelColumn() {
+    try {
+      return window.localStorage.getItem(stickyModelColumnKey) === 'true'
+    } catch {
+      return false
+    }
+  }
+
+  function saveStickyModelColumn(value) {
+    try {
+      window.localStorage.setItem(stickyModelColumnKey, String(value))
+    } catch {}
+  }
+
   function readHighlightModels() {
     try {
       return window.localStorage.getItem(highlightModelsKey) ?? ''
@@ -237,6 +253,23 @@
   function saveHighlightModels(value) {
     try {
       window.localStorage.setItem(highlightModelsKey, value)
+    } catch {}
+  }
+
+  function readSelectedEfforts() {
+    try {
+      const saved = window.localStorage.getItem(selectedEffortsKey)
+      if (!saved) return null
+      const parsed = JSON.parse(saved)
+      return Array.isArray(parsed) ? new Set(parsed) : null
+    } catch {
+      return null
+    }
+  }
+
+  function saveSelectedEfforts(efforts) {
+    try {
+      window.localStorage.setItem(selectedEffortsKey, JSON.stringify(efforts))
     } catch {}
   }
 
@@ -887,11 +920,15 @@
     }
     if (controls) {
       const effortFilters = ['Other', ...intelligenceEfforts.filter(effort => effort !== 'Reasoning')]
+      const savedEfforts = readSelectedEfforts()
       const effortOptions = createElement(
         'div',
         { className: 'blend-effort-options', hidden: true },
         effortFilters.map(effort => {
-          const checkbox = createElement('input', { type: 'checkbox', checked: true })
+          const checkbox = createElement('input', {
+            type: 'checkbox',
+            checked: savedEfforts ? savedEfforts.has(effort) : true
+          })
           checkbox.dataset.effort = effort
           effortCheckboxes.set(effort, checkbox)
           return createElement('label', {}, [checkbox, ` ${effort}`])
@@ -959,7 +996,14 @@
         }
       }
       effortToggle.addEventListener('change', updateEffortRows)
-      for (const checkbox of effortCheckboxes.values()) checkbox.addEventListener('change', updateEffortRows)
+      for (const checkbox of effortCheckboxes.values()) {
+        checkbox.addEventListener('change', () => {
+          saveSelectedEfforts(
+            [...effortCheckboxes.entries()].filter(([, input]) => input.checked).map(([effort]) => effort)
+          )
+          updateEffortRows()
+        })
+      }
       document.head.append(
         createElement('style', { textContent: `.blend-effort-source { display: none !important; }
 .blend-model-rows {
@@ -992,6 +1036,17 @@
         highlightInput,
         createElement('label', {}, [onlyHighlightedToggle, ' Only highlighted'])
       ])
+    ]))
+    const stickyToggle = createElement('input', { type: 'checkbox', checked: readStickyModelColumn() })
+    const applyStickyModelColumn = () => {
+      table.classList.toggle('blend-sticky-model', stickyToggle.checked)
+      saveStickyModelColumn(stickyToggle.checked)
+    }
+    stickyToggle.addEventListener('change', applyStickyModelColumn)
+    applyStickyModelColumn()
+    factGrid.append(createElement('div', {}, [
+      createElement('dt', { textContent: 'Sticky model column' }),
+      createElement('dd', {}, [createElement('label', {}, [stickyToggle, ' Sticky'])])
     ]))
     if (!factGrid.isConnected) table.parentElement?.before(factGrid)
     table.parentElement?.after(emptyMessage)
@@ -1030,7 +1085,8 @@ table tbody tr.blend-highlighted:hover > th,
 table tbody tr.blend-highlighted:hover > td {
   background-color: color-mix(in srgb, var(--color-brand) 22%, var(--color-background));
 }
-table tbody tr.blend-highlighted > :first-child { box-shadow: inset 3px 0 0 var(--color-brand); }` })
+table tbody tr.blend-highlighted > :first-child { box-shadow: inset 3px 0 0 var(--color-brand); }
+table:not(.blend-sticky-model) tbody td:first-child { position: static !important; }` })
     )
     highlightInput.addEventListener('input', () => {
       saveHighlightModels(highlightInput.value)
@@ -1327,6 +1383,9 @@ table tbody tr.blend-highlighted > :first-child { box-shadow: inset 3px 0 0 var(
     })
   }
 
+  document.head.append(createElement('style', {
+    textContent: 'section.detail-header, dl.fact-grid { position: sticky; left: 0; }'
+  }))
   if (detailSlug) waitForElement('dl.fact-grid:not(.blend-score-controls)', showDetailScore)
   waitForElement('.table-wrap > table', main)
 })()

@@ -966,3 +966,39 @@ test('does not add Released or Updated columns on the homepage', async () => {
   assert.ok(provider.header('Released'))
   assert.ok(provider.header('Updated'))
 })
+
+test('persists selected efforts across page loads', async () => {
+  const storage = new Map<string, string>()
+  const localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storage.set(key, value)
+    }
+  }
+  const page1 = await setup([
+    { id: 'alpha', name: 'Alpha', price: 1, scores: [['Low', 20], ['Medium', 35], ['Max', 60]] }
+  ], '/providers/example/', { localStorage })
+  page1.toggleEffort(true)
+  page1.toggleEffortOption('Low', false)
+  page1.toggleEffortOption('Medium', false)
+
+  const page2 = await setup([
+    { id: 'alpha', name: 'Alpha', price: 1, scores: [['Low', 20], ['Medium', 35], ['Max', 60]] }
+  ], '/providers/example/', { localStorage })
+  const scoreIndex = page2.header('Peak Intelligence').cellIndex
+  assert.equal(page2.effortOptions().hidden, true)
+  page2.toggleEffort(true)
+  assert.deepEqual(
+    page2.effortOptions().children.map((label: any) => [label.textContent.trim(), label.children[0].checked]),
+    [
+      ['Other', true],
+      ['Non-reasoning', true],
+      ['Low', false],
+      ['Medium', false],
+      ['High', true],
+      ['Xhigh', true],
+      ['Max', true]
+    ]
+  )
+  assert.deepEqual(page2.visibleRows().map(row => row.cells[scoreIndex].textContent), ['60'])
+})
