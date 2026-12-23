@@ -2,7 +2,7 @@
 // @name        models.dev Blend Model Pricing
 // @namespace   shiftgeist
 // @icon        https://www.google.com/s2/favicons?sz=64&domain=models.dev
-// @version     0.0.13
+// @version     0.0.14
 //
 // @match       https://models.dev/*
 // @grant       none
@@ -428,9 +428,11 @@
     const averageText = entry ? `${average.toFixed(1)}${marker}` : '-'
     const averageCoverage = entry ? coverage : ''
     const arena = arenaLookup(slug)
-    const blended = entry && Number.isFinite(arena?.index) ? (average + arena.index) / 2 : entry ? average : NaN
+    const arenaIndex = Number.isFinite(arena?.index) ? arena.index : NaN
+    const blended = entry && Number.isFinite(arenaIndex) ? (average + arenaIndex) / 2 : entry ? average : arenaIndex
     return { value, title, text, fallback, matchedSlug: entry?.slug, average: entry ? average : '', averageText,
-      averageCoverage, entries, tps: entry?.tps, benchmarkCost: entry?.benchmarkCost, arena: arena?.score, blended }
+      averageCoverage, entries, tps: entry?.tps, benchmarkCost: entry?.benchmarkCost, arena: arena?.score, arenaIndex,
+      estimated: !entry && Number.isFinite(arenaIndex), blended }
   }
 
   async function loadScores(showScores) {
@@ -1101,7 +1103,8 @@ table tbody tr.blend-highlighted:hover > td {
   background-color: color-mix(in srgb, var(--color-brand) 22%, var(--color-background));
 }
 table tbody tr.blend-highlighted > :first-child { box-shadow: inset 3px 0 0 var(--color-brand); }
-table:not(.blend-sticky-model) tbody td:first-child { position: static !important; }` })
+table:not(.blend-sticky-model) tbody > tr > :first-child { position: static !important; }
+table:not(.blend-sticky-model) thead > tr > :first-child { left: auto !important; }` })
     )
     highlightInput.addEventListener('input', () => {
       saveHighlightModels(highlightInput.value)
@@ -1117,7 +1120,9 @@ table:not(.blend-sticky-model) tbody td:first-child { position: static !importan
       const price = Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN)
       const perDollar = intelligenceScore.blended / price
       const valid = Number.isFinite(perDollar) && price > 0
-      perDollarCell.textContent = valid ? `${perDollar.toFixed(1)}${intelligenceScore.fallback ? '*' : ''}` : '-'
+      perDollarCell.textContent = valid
+        ? `${perDollar.toFixed(1)}${intelligenceScore.fallback || intelligenceScore.estimated ? '*' : ''}`
+        : '-'
       perDollarCell.dataset.sort = valid ? String(perDollar) : ''
       for (const { key, header } of benchmarkMetrics) {
         const cell = row.cells[header.cellIndex]
@@ -1226,7 +1231,10 @@ table:not(.blend-sticky-model) tbody td:first-child { position: static !importan
       }
       const inputs = activeRows.flatMap(({ row, cell, releaseDate, intelligenceScore, combinedScoreCell }) => {
         const price = Number(row.cells[blendTh.cellIndex]?.dataset.sort || NaN)
-        const quality = Number((effortToggle.checked ? intelligenceScore?.value : intelligenceScore?.average) || NaN)
+        const quality = Number(
+          (effortToggle.checked ? intelligenceScore?.value : intelligenceScore?.average)
+            || intelligenceScore?.arenaIndex || NaN
+        )
         const aboveCap = price > priceCap
         if (!Number.isFinite(price) || price < 0 || !Number.isFinite(quality) || aboveCap) {
           combinedScoreCell.textContent = '-'
@@ -1299,7 +1307,7 @@ table:not(.blend-sticky-model) tbody td:first-child { position: static !importan
             continue
           }
           const score = Math.min(1, weightedScore / availableWeight)
-          const marker = intelligenceScore.fallback ? '*' : ''
+          const marker = intelligenceScore.fallback || intelligenceScore.estimated ? '*' : ''
           combinedScoreCell.textContent = `${scoreFormatter.format(score)}${marker}${frontier ? ' ◆' : ''}`
           combinedScoreCell.title = [
             `Intelligence ${scoreFormatter.format(qualityScore)} · Price ${scoreFormatter.format(priceScore)} (Blend ${
@@ -1313,6 +1321,7 @@ table:not(.blend-sticky-model) tbody td:first-child { position: static !importan
               quality.toFixed(1)
             }${marker} · ${intelligenceScore.title}`,
             intelligenceScore.fallback && `Fallback score from ${intelligenceScore.matchedSlug}`,
+            intelligenceScore.estimated && 'Arena estimate: no Intelligence Index',
             frontier && 'Pareto frontier: no model is at least as intelligent and as cheap, with one metric better'
           ].filter(Boolean).join(' · ')
           combinedScoreCell.dataset.sort = score.toFixed(3)

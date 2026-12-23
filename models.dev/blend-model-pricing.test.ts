@@ -127,7 +127,8 @@ function element(tag: string, text = ''): any {
 async function setup(
   models: Model[],
   pathname = '/providers/example/',
-  { cache, time = now, onMetadataFetch, feed, arena = {}, archive, archiveStatus = 200, localStorage }: SetupOptions = {}
+  { cache, time = now, onMetadataFetch, feed, arena = {}, archive, archiveStatus = 200, localStorage }: SetupOptions =
+    {}
 ) {
   const head = element('tr')
   head.append(element('th', 'Price'))
@@ -158,6 +159,7 @@ async function setup(
   for (const row of rows) row.parent = body
   const table = {
     parentElement: tableWrap,
+    classList: { toggle() {} },
     tBodies: [{
       rows,
       append(row: any) {
@@ -226,7 +228,7 @@ async function setup(
         return json(archive ?? { boards: {} })
       }
       if (url.endsWith('/latest.json')) return json({ date: '2026-12-10' })
-      if (url.includes('/data/') && url.endsWith('.json')) {
+      if (url.includes('/data/') && !url.includes('/data-aa/') && url.endsWith('.json')) {
         return json({ models: arena[url.split('/').at(-1)!.replace(/\.json$/, '')] ?? [] })
       }
       if (url.endsWith('/llms.json')) {
@@ -651,6 +653,23 @@ test('intelligence per dollar averages Intelligence Index with the arena average
     }
   })
   assert.deepEqual(column('Intelligence per $').map(cell => cell.textContent), ['44.0', '60.0', '42.5'])
+})
+
+test('intelligence per dollar uses the Arena index for models without an Intelligence Index', async () => {
+  const { column, scores } = await setup([
+    { id: 'a', name: 'A', price: 1, scores: [['Max', 40]] },
+    { id: 'b', name: 'B', price: 1, scores: [['Max', 60]] },
+    { id: 'c', name: 'C', price: 2 }
+  ], '/providers/example/', {
+    arena: { webdev: [
+      { model: 'a-max', model_display: 'A (Max)', score: 1800, ci: 5 },
+      { model: 'b-max', model_display: 'B (Max)', score: 1700, ci: 5 },
+      { model: 'c-max', model_display: 'C (Max)', score: 1750, ci: 5 }
+    ] }
+  })
+  assert.deepEqual(column('Intelligence per $').map(cell => cell.textContent), ['50.0', '50.0', '25.0*'])
+  assert.notEqual(scores()[2].dataset.sort, '')
+  assert.match(scores()[2].textContent, /\*/)
 })
 
 test('intelligence per dollar uses average across efforts by default and each effort alone in effort view', async () => {
