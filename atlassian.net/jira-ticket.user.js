@@ -277,8 +277,7 @@ function getScrollMetrics(container) {
     return { scrollTop: window.scrollY, clientHeight: window.innerHeight,
       scrollHeight: document.documentElement.scrollHeight }
   }
-  return { scrollTop: container.scrollTop, clientHeight: container.clientHeight,
-    scrollHeight: container.scrollHeight }
+  return { scrollTop: container.scrollTop, clientHeight: container.clientHeight, scrollHeight: container.scrollHeight }
 }
 
 function scrollContainerBy(container, delta) {

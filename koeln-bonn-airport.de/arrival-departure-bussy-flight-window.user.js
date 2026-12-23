@@ -254,8 +254,7 @@ gap: 5px;
         const startDateFormatted = earliestDate.split('-').reverse().join('.')
         const endDateFormatted = latestDate.split('-').reverse().join('.')
 
-        const postData = buildJsonPostData(startDateFormatted, earliestTime, endDateFormatted,
-          latestTime)
+        const postData = buildJsonPostData(startDateFormatted, earliestTime, endDateFormatted, latestTime)
         fetchFlightData(postData, (flightTimes) => {
           const busiestWindow = findFlightWindows(flightTimes, maxDuration)
           log('Busiest window data:', busiestWindow)
@@ -266,8 +265,7 @@ gap: 5px;
       }
     })
 
-    const initialPostData = buildJsonPostData(currentDateFormatted, currentTime,
-      currentDateFormatted, endOfDayTime)
+    const initialPostData = buildJsonPostData(currentDateFormatted, currentTime, currentDateFormatted, endOfDayTime)
     fetchFlightData(initialPostData, (flightTimes) => {
       const busiestWindow = findFlightWindows(flightTimes, defaultMaxDuration)
       log('Initial busiest window data:', busiestWindow)
@@ -287,8 +285,7 @@ gap: 5px;
       const startDateFormatted = earliestDate.split('-').reverse().join('.')
       const endDateFormatted = latestDate.split('-').reverse().join('.')
 
-      const postData = buildJsonPostData(startDateFormatted, earliestTime, endDateFormatted,
-        latestTime)
+      const postData = buildJsonPostData(startDateFormatted, earliestTime, endDateFormatted, latestTime)
       fetchFlightData(postData, (flightTimes) => {
         const busiestWindow = findFlightWindows(flightTimes, maxDuration)
         log('Busiest window data (update):', busiestWindow)

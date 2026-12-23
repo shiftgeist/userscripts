@@ -50,9 +50,7 @@ function createNode(tagName, properties = {}, children = []) {
       if (!this.parentElement) return
       const siblings = this.parentElement.children
       const index = siblings.indexOf(this)
-      const nodes = items.map(item =>
-        typeof item === 'string' ? createNode('#text', { textContent: item }) : item
-      )
+      const nodes = items.map(item => typeof item === 'string' ? createNode('#text', { textContent: item }) : item)
       nodes.forEach(item => {
         item.parentElement = this.parentElement
       })

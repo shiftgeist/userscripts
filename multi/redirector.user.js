@@ -105,8 +105,7 @@
   }
 
   function restoreDeadline(source, destination, delay, clearHistory) {
-    const rule = JSON.stringify([host(source), source.pathname, destination.href, delay,
-      clearHistory])
+    const rule = JSON.stringify([host(source), source.pathname, destination.href, delay, clearHistory])
     const timestamp = Date.now() + delay * 1000
     try {
       const saved = JSON.parse(window.sessionStorage.getItem('redirectorDeadline') ?? 'null')
@@ -117,8 +116,7 @@
       }
       if (saved?.rule === rule && Number.isFinite(saved.deadline)
         && saved.deadline <= timestamp) return saved.deadline
-      window.sessionStorage.setItem('redirectorDeadline',
-        JSON.stringify({ rule, deadline: timestamp }))
+      window.sessionStorage.setItem('redirectorDeadline', JSON.stringify({ rule, deadline: timestamp }))
     } catch (e) {
       log('Could not restore the deadline:', e)
     }
@@ -277,8 +275,7 @@
         required: true,
         value: String(rule.delay ?? 0)
       })
-      const clearHistory = createElement('input', { type: 'checkbox',
-        checked: rule.clearHistory === true })
+      const clearHistory = createElement('input', { type: 'checkbox', checked: rule.clearHistory === true })
       const remove = createElement('button', { type: 'button', textContent: 'Delete' })
       const row = createElement('fieldset', {}, [
         createElement('legend', { textContent: 'Redirect' }),
@@ -349,8 +346,7 @@
       error(e)
       message.textContent = `Could not open the complete list: ${e.message}`
     }
-    form.append(title, help, rows, message,
-      createElement('div', { className: 'actions' }, [add, cancel, save]))
+    form.append(title, help, rows, message, createElement('div', { className: 'actions' }, [add, cancel, save]))
     dialog.append(form)
     shadow.append(style, dialog)
     document.body.append(host)
@@ -387,8 +383,7 @@
         if (!matches(source, current)) continue
         if (destination.href === window.location.href) return
 
-        let remaining = Math.max(0,
-          restoreDeadline(source, destination, delay, clearHistory) - Date.now())
+        let remaining = Math.max(0, restoreDeadline(source, destination, delay, clearHistory) - Date.now())
         const finish = () => {
           stopTimer()
           clearSavedDeadline()

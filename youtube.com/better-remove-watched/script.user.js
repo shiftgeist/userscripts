@@ -21,8 +21,7 @@
   const identifier = '{user.js BRW}'
   const debug = window.localStorage.getItem('userscript-debug') === 'true'
   const mobile = window.location.href.includes('m.youtube.com')
-  const getThreshold = () =>
-    Number(window.localStorage.getItem('better-remove-watched-threshold')) || 90
+  const getThreshold = () => Number(window.localStorage.getItem('better-remove-watched-threshold')) || 90
   const buttonStyle = `
 appearance: none;
 background: color-mix(in srgb, currentColor 12%, transparent);
@@ -75,8 +74,7 @@ white-space: nowrap;
 
     percentButton = baseButton()
     percentButton.textContent = `${percent}%`
-    percentButton.title =
-      `Click -10%; Shift, Option, or Control click +10% (remove at ${percent}% watched)`
+    percentButton.title = `Click -10%; Shift, Option, or Control click +10% (remove at ${percent}% watched)`
     percentButton.dataset.percent = percent
     percentButton.addEventListener('click', changePercentHandler)
     percentButton.addEventListener('auxclick', changePercentHandler)
@@ -274,8 +272,8 @@ white-space: nowrap;
     const menuButton = video.querySelector(mobile ? 'button' : '#button')
     if (!(menuButton instanceof HTMLElement)) {
       l.debug('Cannot remove watched video: menu button not found', video)
-      l.error('removal failed', 'message:', 'Video menu button not found', 'percent:', percent,
-        'threshold:', getThreshold(), 'title:', title, 'video:', video)
+      l.error('removal failed', 'message:', 'Video menu button not found', 'percent:', percent, 'threshold:',
+        getThreshold(), 'title:', title, 'video:', video)
       return Promise.resolve(false)
     }
 

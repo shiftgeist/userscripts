@@ -258,9 +258,7 @@
 
     // 2. Anonymous div/span styling wrappers without test attributes
     if (tag === 'div' || tag === 'span') {
-      const meaningfulAttrs = [...el.attributes].filter(a =>
-        a.name !== 'class' && a.name !== 'style'
-      )
+      const meaningfulAttrs = [...el.attributes].filter(a => a.name !== 'class' && a.name !== 'style')
       return meaningfulAttrs.length === 0
     }
 

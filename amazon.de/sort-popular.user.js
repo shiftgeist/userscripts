@@ -29,9 +29,7 @@
     if (select) {
       if (select.selectedOptions[0]?.textContent.trim() !== 'Empfohlen') return true
 
-      const bestseller = [...select.options].find(option =>
-        option.textContent.trim() === 'Bestseller'
-      )
+      const bestseller = [...select.options].find(option => option.textContent.trim() === 'Bestseller')
       if (!bestseller) return false
 
       select.value = bestseller.value

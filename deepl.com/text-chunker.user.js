@@ -150,9 +150,7 @@
   }
 
   function chunkLines(lines, limit) {
-    const fittingLines = lines.flatMap((line) =>
-      line.length <= limit ? [line] : splitLineAtWords(line, limit)
-    )
+    const fittingLines = lines.flatMap((line) => line.length <= limit ? [line] : splitLineAtWords(line, limit))
     const result = []
     let currentLines = []
 

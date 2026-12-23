@@ -44,12 +44,16 @@ function phone(rawSpecs, links = [], barometer = null, identity = {}) {
     },
     clearTimeout: callback => timers.delete(callback),
     document: {
-      addEventListener: (name, callback) => { events[name] = callback },
+      addEventListener: (name, callback) => {
+        events[name] = callback
+      },
       baseURI: page,
-      querySelector: selector => selector === '#data' ? section : selector === '.barometer' ? barometer : identity[selector] ?? null,
-      querySelectorAll: selector => selector.endsWith(' .variant__content__list-item__link')
-        ? identity[selector] ?? []
-        : [{ getAttribute: () => identity.categoryHref ?? '/?cat=umtsover' }],
+      querySelector: selector =>
+        selector === '#data' ? section : selector === '.barometer' ? barometer : identity[selector] ?? null,
+      querySelectorAll: selector =>
+        selector.endsWith(' .variant__content__list-item__link')
+          ? identity[selector] ?? []
+          : [{ getAttribute: () => identity.categoryHref ?? '/?cat=umtsover' }],
       createElement: node
     },
     location: { href: page },
@@ -108,7 +112,9 @@ test('copies a row with Control+Shift+F9 outside editable fields', async () => {
   const [status, buttons] = controls.children
   const [row] = buttons.children
   let prevented = false
-  const shortcut = { key: 'F9', ctrlKey: true, shiftKey: true, preventDefault: () => { prevented = true } }
+  const shortcut = { key: 'F9', ctrlKey: true, shiftKey: true, preventDefault: () => {
+    prevented = true
+  } }
   events.keydown({ ...shortcut, target: { closest: () => ({}) } })
   events.keydown({ ...shortcut, repeat: true })
   events.keydown({ ...shortcut, altKey: true })
@@ -264,7 +270,9 @@ test('renders parsed facts using the Geizhals heading and specs grid', () => {
 test('shows and copies Wi-Fi, Bluetooth, and NFC from Schnittstellen', async () => {
   const app = phone({ Schnittstellen: 'USB-C 2.0 (480Mb/s), Wi-Fi 5 (WLAN 802.11a/b/g/n/ac), Bluetooth 5.3, NFC' })
   const exported = await app.copy()
-  for (const [field, value] of Object.entries({ 'Wi-Fi Version': '5.0', 'Bluetooth Version': '5.3', 'has NFC': 'TRUE' })) {
+  for (const [field, value] of Object.entries({ 'Wi-Fi Version': '5.0', 'Bluetooth Version': '5.3',
+    'has NFC': 'TRUE' }))
+  {
     assert.equal(app.facts[field]?.textContent, value, field)
     assert.equal(exported[field], value, field)
   }
@@ -340,11 +348,29 @@ test('parses notebook specs by label', async () => {
   })
   const exported = await app.copy()
   for (const [field, expected] of Object.entries({
-    'Display (Zoll)': '16', 'Displayauflösung': '1920x1200', PPI: '142', 'Aktualisierungsrate (Hz)': '60',
-    'Helligkeit (cd/m²)': '300', 'Reaktionszeit (ms)': '0.2', CPU: 'AMD Ryzen AI 5 430', 'CPU (GHz)': '4.5',
-    'RAM (GB)': '16', Storage: '512', 'Storage type': 'ssd', Grafik: 'AMD Radeon 840M (iGPU)', 'Grafik (GHz)': '2.8',
-    'USB-C': '2', 'USB-A': '2', HDMI: '1', '3.5mm Klinke': '1', 'Wi-Fi Version': '6',
-    'Bluetooth Version': '5.4', Kamera: 'Yes', 'Akku (Wh)': '68', 'Netzteil (W)': '65', 'Gewicht (kg)': '1.69',
+    'Display (Zoll)': '16',
+    Displayauflösung: '1920x1200',
+    PPI: '142',
+    'Aktualisierungsrate (Hz)': '60',
+    'Helligkeit (cd/m²)': '300',
+    'Reaktionszeit (ms)': '0.2',
+    CPU: 'AMD Ryzen AI 5 430',
+    'CPU (GHz)': '4.5',
+    'RAM (GB)': '16',
+    Storage: '512',
+    'Storage type': 'ssd',
+    Grafik: 'AMD Radeon 840M (iGPU)',
+    'Grafik (GHz)': '2.8',
+    'USB-C': '2',
+    'USB-A': '2',
+    HDMI: '1',
+    '3.5mm Klinke': '1',
+    'Wi-Fi Version': '6',
+    'Bluetooth Version': '5.4',
+    Kamera: 'Yes',
+    'Akku (Wh)': '68',
+    'Netzteil (W)': '65',
+    'Gewicht (kg)': '1.69',
     'USB-Schreibweise': 'USB 4.0 Gen 3x2'
   })) {
     assert.equal(exported[field], expected, field)
@@ -389,9 +415,10 @@ test('shows and copies the family from the link inside the dropdown template', a
     '.variant__header__headline': { textContent: 'Samsung Galaxy A57 5G Enterprise Edition 128GB awesome gray' },
     '#variant-dropdown-list-template': {
       content: {
-        querySelector: selector => selector === '.variant-dropdown-item--more-link'
-          ? { getAttribute: name => name === 'href' ? '/samsung-galaxy-a57-5g-v231493.html' : null }
-          : null
+        querySelector: selector =>
+          selector === '.variant-dropdown-item--more-link'
+            ? { getAttribute: name => name === 'href' ? '/samsung-galaxy-a57-5g-v231493.html' : null }
+            : null
       }
     }
   })
@@ -405,7 +432,8 @@ test('shows and copies the offer count and manufacturer link', async () => {
   const app = phone({}, [], null, {
     '#toc-offercount .count': { textContent: '24' },
     '#links .variant__content__list-item__link': [
-      { textContent: 'Information beim Hersteller (englisch)', href: 'https://www.samsung.com/uk/smartphones/galaxy-a/' },
+      { textContent: 'Information beim Hersteller (englisch)',
+        href: 'https://www.samsung.com/uk/smartphones/galaxy-a/' },
       { textContent: 'Information beim Hersteller (deutsch)', href }
     ]
   })

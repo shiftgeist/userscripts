@@ -125,9 +125,7 @@ function getDatePartOrder(locale) {
 }
 
 function formatIsoDate(year, month, day) {
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${
-    String(day).padStart(2, '0')
-  }`
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
 function normalizeDateLabel(value, locale = getDefaultLocale(), now = new Date()) {
@@ -371,9 +369,7 @@ function createChatCache(saved) {
   let runs = valid ? saved.runs.map((run) => [...run]) : []
 
   const runKey = (run) => {
-    const first = run.map((id) => messages.get(id)).find((message) =>
-      message?.dateLabel && message.time
-    )
+    const first = run.map((id) => messages.get(id)).find((message) => message?.dateLabel && message.time)
     return first ? `${first.dateLabel}T${first.time}` : '\uffff'
   }
   const sortRuns = (list) => list.sort((left, right) => runKey(left).localeCompare(runKey(right)))
@@ -547,12 +543,9 @@ function describeStatus(
 
 function detectHint(scroller) {
   const root = scroller.closest('#main') || scroller
-  const hasText = (element, phrase) =>
-    normalizeText(element.textContent).toLowerCase().includes(phrase)
+  const hasText = (element, phrase) => normalizeText(element.textContent).toLowerCase().includes(phrase)
 
-  if ([...root.querySelectorAll('button, [role="button"]')].some((el) =>
-    hasText(el, OLDER_PROMPT)
-  )) {
+  if ([...root.querySelectorAll('button, [role="button"]')].some((el) => hasText(el, OLDER_PROMPT))) {
     return 'older-prompt'
   }
 

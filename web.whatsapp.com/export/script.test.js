@@ -82,8 +82,7 @@ test('the cache keeps messages in chat order across views', () => {
 
 test('a view that overlaps nothing creates a gap and a later view closes it', () => {
   const cache = createChatCache(null)
-  cache.addView([message('a', { dateLabel: '2026-08-01' }),
-    message('b', { dateLabel: '2026-08-01' })])
+  cache.addView([message('a', { dateLabel: '2026-08-01' }), message('b', { dateLabel: '2026-08-01' })])
   cache.addView([message('y'), message('z')])
   assertEquals(cache.gapCount, 1)
   assertEquals(ids(cache), ['a', 'b', 'y', 'z'])
@@ -121,8 +120,7 @@ test('a history start notice with no gap makes the export complete', () => {
   const payload = buildPayload('Chat', cache, new Date('2026-09-30T12:00:00Z'))
   assertEquals(payload.complete, true)
   assertEquals(payload.messages.length, 2)
-  assertEquals(payload.messages[0], { sender: '+49 1', timestamp: '2026-09-01T10:00',
-    text: 'text a' })
+  assertEquals(payload.messages[0], { sender: '+49 1', timestamp: '2026-09-01T10:00', text: 'text a' })
   assertEquals(payload.stats.excluded, { 'kind:notice': 1 })
 })
 
@@ -138,8 +136,7 @@ test('describeStatus guides the user by cache state', () => {
   assertEquals(describeStatus({ ...base, complete: true }).split('\n')[1], 'Complete. Export now.')
   assertEquals(
     describeStatus({ ...base, gapCount: 2 }).split('\n').slice(0, 2),
-    ['5 captured · 4 exportable · 2 gaps',
-      'Scroll up until the loaded messages reach the cached ones.']
+    ['5 captured · 4 exportable · 2 gaps', 'Scroll up until the loaded messages reach the cached ones.']
   )
 })
 
