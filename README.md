@@ -24,12 +24,6 @@ Install: [ampido.com/sort.user.js](https://raw.githubusercontent.com/shiftgeist/
 
 Install: [azure/devops-commits-utils.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/azure/devops-commits-utils.user.js)
 
-### Blend Model Pricing
-
-> Show blended token prices, model release dates, and Artificial Analysis Intelligence Index scores
-
-Install: [models.dev/blend-model-pricing.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/models.dev/blend-model-pricing.user.js)
-
 ### CGN Airport Busiest Flight Window Analyzer
 
 > Analyzes flight data from Cologne Bonn Airport (CGN) to find the busiest time windows for plane spotting, based on user-specified date and time range and maximum window duration.
@@ -83,6 +77,12 @@ Install: [github.com/undiscovered-trending/script.user.js](https://raw.githubuse
 > Copies the open Jira ticket as Markdown, its issue key, or a git branch name
 
 Install: [atlassian.net/jira-ticket.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/atlassian.net/jira-ticket.user.js)
+
+### models.dev Blend Model Pricing
+
+> Show blended token prices, model release dates, and Artificial Analysis Intelligence Index scores
+
+Install: [models.dev/blend-model-pricing.user.js](https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/models.dev/blend-model-pricing.user.js)
 
 ### Price List (avg, med, min, max)
 

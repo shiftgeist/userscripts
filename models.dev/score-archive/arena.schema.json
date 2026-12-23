@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Arena score archive",
+  "description": "Latest scores for Arena models absent from each board's latest publish date. Produced by build_archive.py.",
+  "type": "object",
+  "required": [
+    "generated_at",
+    "name",
+    "url",
+    "dataset",
+    "license",
+    "license_url",
+    "attribution",
+    "category",
+    "latest_publish_date",
+    "fields",
+    "boards"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "generated_at": { "type": "string", "format": "date-time" },
+    "name": { "type": "string" },
+    "url": { "type": "string", "format": "uri" },
+    "dataset": { "type": "string" },
+    "license": { "type": "string" },
+    "license_url": { "type": "string", "format": "uri" },
+    "attribution": { "type": "string" },
+    "category": { "const": "overall" },
+    "latest_publish_date": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "format": "date" }
+    },
+    "fields": { "const": ["score", "ci_lower", "ci_upper", "votes", "rank"] },
+    "boards": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "$ref": "#/$defs/model" }
+      }
+    }
+  },
+  "$defs": {
+    "model": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "score": { "type": "number" },
+        "ci_lower": { "type": "number" },
+        "ci_upper": { "type": "number" },
+        "votes": { "type": "number" },
+        "rank": { "type": "number" }
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 // @name        models.dev Blend Model Pricing
 // @namespace   shiftgeist
 // @icon        https://www.google.com/s2/favicons?sz=64&domain=models.dev
-// @version     0.0.12
+// @version     0.0.13
 //
 // @match       https://models.dev/*
 // @grant       none
@@ -25,6 +25,8 @@
   const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
   const feedBase = 'https://raw.githubusercontent.com/lamp23333/arena-ai-leaderboards/refs/heads/data/'
   const costFeed = 'https://raw.githubusercontent.com/garo-pro/aa-leaderboards/refs/heads/main/internal/llms.json'
+  const archiveUrl =
+    'https://raw.githubusercontent.com/shiftgeist/userscripts/refs/heads/main/models.dev/score-archive/arena.json'
   const scoreCacheKey = 'blend-model-pricing:scores-boards'
   const highlightModelsKey = 'blend-model-pricing:highlighted-models'
   const stickyModelColumnKey = 'blend-model-pricing:sticky-model-column'
@@ -168,9 +170,10 @@
       const latest = path => fetchJson(`${feedBase}${path}/latest.json`)
       const arenaBoards = { arena: 'webdev', textArena: 'text', agentArena: 'agent-capability' }
       const [{ date: aaDate }, { path: arenaPath }] = await Promise.all([latest('data-aa'), latest('data')])
-      const [{ models: aaModels }, { models: costModels }, ...arenaResponses] = await Promise.all([
+      const [{ models: aaModels }, { models: costModels }, archive, ...arenaResponses] = await Promise.all([
         fetchJson(`${feedBase}data-aa/${aaDate}.json`),
         fetchJson(costFeed),
+        fetchJson(archiveUrl).catch(() => undefined),
         ...Object.values(arenaBoards).map(board => fetchJson(`${feedBase}data/${arenaPath}/${board}.json`))
       ])
       if (!Array.isArray(aaModels) || !aaModels.length) throw new Error('Invalid score feed')
@@ -186,9 +189,16 @@
       })
       const round = value => Number.isFinite(value) ? Math.round(value) : null
       const arena = Object.fromEntries(
-        Object.keys(arenaBoards).map((key, index) => [key, arenaResponses[index].models.map((
-          { model, score, ci, model_display }
-        ) => [model, round(score), round(ci), model_display])])
+        Object.entries(arenaBoards).map(([key, board], index) => {
+          const live = arenaResponses[index].models.map((
+            { model, score, ci, model_display }
+          ) => [model, round(score), round(ci), model_display])
+          const liveModels = new Set(live.map(([model]) => model))
+          const archived = Object.entries(archive?.boards?.[board.replaceAll('-', '_')] ?? {})
+            .filter(([model]) => !liveModels.has(model))
+            .map(([model, { score }]) => [model, round(score), null, null])
+          return [key, [...live, ...archived]]
+        })
       )
 
       const updated = { ...attempt, scores, arena }

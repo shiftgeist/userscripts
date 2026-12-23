@@ -27,6 +27,8 @@ type SetupOptions = {
   onMetadataFetch?: () => void
   feed?: unknown
   arena?: Record<string, unknown[]>
+  archive?: unknown
+  archiveStatus?: number
   localStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void }
 }
 
@@ -125,7 +127,7 @@ function element(tag: string, text = ''): any {
 async function setup(
   models: Model[],
   pathname = '/providers/example/',
-  { cache, time = now, onMetadataFetch, feed, arena = {}, localStorage }: SetupOptions = {}
+  { cache, time = now, onMetadataFetch, feed, arena = {}, archive, archiveStatus = 200, localStorage }: SetupOptions = {}
 ) {
   const head = element('tr')
   head.append(element('th', 'Price'))
@@ -219,6 +221,10 @@ async function setup(
     },
     fetch: async (url: string) => {
       const json = (body: unknown) => ({ ok: true, json: async () => body })
+      if (url.endsWith('/score-archive/arena.json')) {
+        if (archiveStatus !== 200) return { ok: false, status: archiveStatus }
+        return json(archive ?? { boards: {} })
+      }
       if (url.endsWith('/latest.json')) return json({ date: '2026-12-10' })
       if (url.includes('/data/') && url.endsWith('.json')) {
         return json({ models: arena[url.split('/').at(-1)!.replace(/\.json$/, '')] ?? [] })
@@ -671,6 +677,52 @@ test('arena column averages the Code, Text and Agent Capability ratings that exi
     }
   })
   assert.deepEqual(column('Arena Elo').map(cell => cell.textContent), ['1631', '1400'])
+})
+
+test('shows archived Arena scores for models absent from the latest boards', async () => {
+  const { column } = await setup([
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', price: 1, scores: [['Max', 64]] },
+    { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', price: 1 }
+  ], '/providers/example/', {
+    archive: {
+      boards: { webdev: { 'gpt-6-3-astra-max': { score: 1951.3, ci_lower: 1930, ci_upper: 1973, votes: 5, rank: 3 } } }
+    }
+  })
+  assert.deepEqual(column('Arena Elo').map(cell => cell.textContent), ['1951', '-'])
+})
+
+test('prefers live Arena scores over archived scores for the same board', async () => {
+  const { column } = await setup([
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', price: 1, scores: [['Max', 64]] }
+  ], '/providers/example/', {
+    arena: { webdev: [{ model: 'gpt-6-3-astra-max', model_display: 'GPT-6.3 Astra (Max)', score: 1951.3, ci: 21.8 }] },
+    archive: {
+      boards: { webdev: { 'gpt-6-3-astra-max': { score: 1000, ci_lower: 990, ci_upper: 1010, votes: 5, rank: 9 } } }
+    }
+  })
+  assert.deepEqual(column('Arena Elo').map(cell => cell.textContent), ['1951'])
+})
+
+test('averages archived boards with live boards for the same model', async () => {
+  const { column } = await setup([
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', price: 1, scores: [['Max', 64]] }
+  ], '/providers/example/', {
+    arena: { webdev: [{ model: 'gpt-6-3-astra-max', model_display: 'GPT-6.3 Astra (Max)', score: 1951.3, ci: 21.8 }] },
+    archive: {
+      boards: { text: { 'gpt-6-3-astra-max': { score: 1510.6, ci_lower: 1500, ci_upper: 1521, votes: 9, rank: 4 } } }
+    }
+  })
+  assert.deepEqual(column('Arena Elo').map(cell => cell.textContent), ['1731'])
+})
+
+test('keeps live Arena scores when the archive is missing (404)', async () => {
+  const { column } = await setup([
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', price: 1, scores: [['Max', 64]] }
+  ], '/providers/example/', {
+    arena: { webdev: [{ model: 'gpt-6-3-astra-max', model_display: 'GPT-6.3 Astra (Max)', score: 1951.3, ci: 21.8 }] },
+    archiveStatus: 404
+  })
+  assert.deepEqual(column('Arena Elo').map(cell => cell.textContent), ['1951'])
 })
 
 test('max blend price cap compares Blend price alone and leaves cost per task to the price score', async () => {
